@@ -1,0 +1,23 @@
+{
+  "name": "fasttransfer", "version": "0.1.0", "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config shared/ui/vite.config.ts",
+    "build": "tsc -p shared/ui/tsconfig.json && vite build --config shared/ui/vite.config.ts",
+    "mac:dev": "node scripts/tauri.mjs dev",
+    "mac:build": "node scripts/tauri.mjs build",
+    "test:core": "node scripts/cargo.mjs test -p fasttransfer-core",
+    "test:bluetooth": "node scripts/test-bluetooth.mjs",
+    "licenses": "node scripts/licenses.mjs"
+  },
+  "dependencies": {
+    "@heroui/react": "2.8.10", "@tauri-apps/api": "^2.10.0",
+    "framer-motion": "^12.23.0", "lucide-react": "^0.468.0",
+    "react": "^19.2.0", "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.10.0", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0", "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.6", "tailwindcss": "^3.4.17", "typescript": "^5.9.3", "vite": "^6.4.0"
+  }
+}
