@@ -34,6 +34,8 @@ Tauri 的标准 APP 产物位于根目录 `target/release/bundle/`。构建脚�
 
 ## 目录
 
+Mac 界面按用户提供的 HTML 参考重新设计：白色主区、浅灰固定侧栏、近黑文字、蓝色主操作，以及统一的记录、设置和弹窗样式。参考文件保存在 `docs/design/fasttransfer-macos-apple.html`；其中示例数据和演示脚本不参与应用运行。窗口使用系统标题栏，内容区单独纵向滚动，发送页两个面板等宽等高。
+
 | 路径 | 内容 |
 | --- | --- |
 | `shared/ui/` | 可复用 React 界面 |
