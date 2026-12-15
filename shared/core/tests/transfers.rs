@@ -77,6 +77,61 @@ fn close_preference_defaults_for_legacy_settings_and_persists_independently() {
     );
 }
 #[test]
+fn transfer_history_is_unbounded_and_can_be_cleared_by_range_without_removing_active_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    for index in 0..65 {
+        let (id, _) = app
+            .new_task(format!("file-{index}"), "PC".into(), "send", "lan", 1)
+            .unwrap();
+        app.finish(&id, Ok(None));
+    }
+    assert_eq!(app.snapshot().transfers.len(), 65);
+    let reopened = engine(dir.path(), "Mac");
+    assert_eq!(reopened.snapshot().transfers.len(), 65);
+    assert_eq!(reopened.clear_history("1h").unwrap(), 65);
+    assert!(reopened.snapshot().transfers.is_empty());
+
+    let (old, _) = reopened
+        .new_task("old".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&old, Ok(None));
+    let (recent, _) = reopened
+        .new_task("recent".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&recent, Ok(None));
+    rusqlite::Connection::open(dir.path().join("config/history.sqlite3"))
+        .unwrap()
+        .execute("UPDATE transfers SET started_at = 1 WHERE id = ?1", [&old])
+        .unwrap();
+    let reopened = engine(dir.path(), "Mac");
+    assert_eq!(reopened.clear_history("30d").unwrap(), 1);
+    let remaining = reopened.snapshot().transfers;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, old);
+    assert_eq!(reopened.clear_history("all").unwrap(), 1);
+
+    let (completed, _) = reopened
+        .new_task("done".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&completed, Ok(None));
+    let (active, _) = reopened
+        .new_task("active".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    assert_eq!(reopened.clear_history("all").unwrap(), 1);
+    let remaining = reopened.snapshot().transfers;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, active);
+    let after_restart = engine(dir.path(), "Mac");
+    let interrupted = after_restart.snapshot().transfers;
+    assert_eq!(interrupted.len(), 1);
+    assert_eq!(interrupted[0].phase, "failed");
+    assert!(interrupted[0].error.as_deref().unwrap().contains("未完成"));
+    assert_eq!(after_restart.clear_history("all").unwrap(), 1);
+    assert!(after_restart.clear_history("invalid").is_err());
+}
+
+#[test]
 fn identity_persists_and_rejects_forged_signatures() {
     let dir = tempfile::tempdir().unwrap();
     let id = Identity::load(dir.path()).unwrap();

@@ -87,6 +87,10 @@ fn clear_queue(state: tauri::State<AppState>) -> CmdResult<()> {
     state.engine.clear_queue().map_err(err)
 }
 #[tauri::command]
+fn clear_history(state: tauri::State<AppState>, range: String) -> CmdResult<usize> {
+    state.engine.clear_history(&range).map_err(err)
+}
+#[tauri::command]
 async fn refresh(state: tauri::State<'_, AppState>) -> CmdResult<()> {
     fasttransfer_core::discovery::refresh(state.engine.clone()).map_err(err)
 }
@@ -313,6 +317,7 @@ fn main() {
             paste,
             remove_item,
             clear_queue,
+            clear_history,
             refresh,
             send,
             decide,

@@ -78,3 +78,7 @@ macOS 壳另有 3 个连接选择测试：新选择使未完成的旧开启请�
 - 设置页 Page Down 后仅内容区滚动，侧栏与顶栏固定；切换页面恢复内容顶部。接收目录和关闭窗口偏好保留原值。
 - 独立本机协议测试端发起真实接收请求，新弹窗正常显示文件、大小、指纹和信任选项。主动拒绝后发送端报告“接收方拒绝了文件”（预期结果），记录页显示对应任务及拒绝原因；测试未接收或信任设备。
 - 关闭测试端并重启应用清除本次测试任务，最终应用停留在干净的发送页。截图保存在 `docs/design/screenshots/`。
+
+## 品牌图与 macOS 图标（2026-10-09）
+
+侧栏品牌区显示透明横版图 `shared/ui/public/branding/fasttransfer-wordmark.png`，按容器宽度等比例缩放；Dock / Finder 使用 `macos/src-tauri/icons/blue-gradient-transfer-source.png` 生成的 `icon.icns` 和标准 PNG 尺寸组。应用构建纳入新图标，原生窗口页面保留系统标题栏。最终发布版启动后检查了品牌图显示；bundle 中确认存在 919 KB 新版 `icon.icns`，应用签名校验与 DMG 校验通过。截图 `docs/design/screenshots/send-branding.png`。

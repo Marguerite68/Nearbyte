@@ -22,7 +22,12 @@ if(build&&result.status===0){
   const stage=mkdtempSync(resolve(tmpdir(),'fasttransfer-dmg-'));
   const run=(cmd,args)=>{const p=spawnSync(cmd,args,{stdio:'inherit'});if(p.status!==0)throw new Error(`${cmd} failed (${p.status})`);};
   try{
-    run('/usr/bin/ditto',[app,resolve(output,'FastTransfer.app')]);
+    const appOutput=resolve(output,'FastTransfer.app');
+    // ditto merges into existing bundles, leaving the outer .app directory's
+    // old modification time in place. Finder and Dock use that date when
+    // refreshing cached bundle icons, so replace the bundle as a whole.
+    rmSync(appOutput,{recursive:true,force:true});
+    run('/usr/bin/ditto',[app,appOutput]);
     run('/usr/bin/ditto',[app,resolve(stage,'FastTransfer.app')]);
     symlinkSync('/Applications',resolve(stage,'Applications'));
     run('/usr/bin/hdiutil',['create','-volname','FastTransfer','-srcfolder',stage,'-ov','-format','UDZO',resolve(output,'FastTransfer.dmg')]);

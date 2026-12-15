@@ -3,7 +3,7 @@ import {Button as HeroButton,type ButtonProps,Checkbox,Dropdown,DropdownTrigger,
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow';
-import {ArrowDownLeft,ArrowRight,ArrowUpRight,ArrowLeftRight,Bluetooth,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,File,FileArchive,FileImage,Folder,FolderOpen,History,Inbox,Laptop,Monitor,Plus,RefreshCw,Send,Settings as SettingsIcon,ShieldCheck,UploadCloud,Wifi,X,Menu,AlertCircle} from 'lucide-react';
+import {ArrowDownLeft,ArrowRight,ArrowUpRight,ArrowLeftRight,Bluetooth,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,File,FileArchive,FileImage,Folder,FolderOpen,History,Inbox,Laptop,Monitor,Plus,RefreshCw,Send,Settings as SettingsIcon,ShieldCheck,Trash2,UploadCloud,Wifi,X,Menu,AlertCircle} from 'lucide-react';
 import {active,bytes,fingerprint,initial,phases,type Snapshot,type Transfer,type Device,type QueueItem} from './types';
 
 type Page='send'|'history'|'settings';
@@ -13,7 +13,6 @@ function Button({className='',color,variant,isIconOnly,size,...props}:ButtonProp
   return <HeroButton {...props} color={color} variant={variant} size={size} isIconOnly={isIconOnly} disableRipple className={`ft-button ${tone} ${isIconOnly?'ft-icon':''} ${size==='lg'?'ft-large':''} ${className}`}/>;
 }
 const pageNames:Record<Page,string>={send:'发送与接收',history:'传输记录',settings:'设置'};
-const pageDescriptions:Record<Page,string>={send:'把文件交给附近的设备，或随时接收他们发来的内容。',history:'本次运行内的收发任务，最多保留 64 条。',settings:'设备身份、接收位置与信任关系。'};
 
 function ItemIcon({item}:{item:QueueItem}) {
   if(item.isDirectory)return <Folder size={21}/>;
@@ -108,6 +107,10 @@ export default function App() {
     try {await invoke('save_settings',{name,dir});notify('设置已保存');}catch(e){notify(String(e),true);}finally{setAction(false);}
   };
   const refresh=()=>{void call(state.bluetooth.enabled?'scan_bluetooth':'refresh');};
+  const clearHistory=async(range:string)=>{
+    const removed=await call<number>('clear_history',{range});
+    if(removed!==undefined)notify(removed?`已清除 ${removed} 条传输记录`:'没有符合条件的记录');
+  };
   const changeMode=async(enabled:boolean)=>{
     setSelected('');
     await call('bluetooth',{enabled});
@@ -116,7 +119,7 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><ArrowLeftRight size={18}/></div><span>FastTransfer</span></div>
+      <div className="brand"><img className="brand-logo" src="/branding/fasttransfer-wordmark.png" alt="FastTransfer"/></div>
       <div className="nav-label">工作空间</div>
       <nav aria-label="主导航">
         <button className={page==='send'?'nav-item selected':'nav-item'} onClick={()=>setPage('send')}><Send size={18}/><span>发送与接收</span><ChevronRight size={15}/></button>
@@ -141,7 +144,6 @@ export default function App() {
         </Dropdown>
       </header>
       <div className="main-scroll" ref={scrollRef}><div className="page-content">
-        <div className="page-head"><h1 className="page-title">{pageNames[page]}</h1><p className="page-sub">{pageDescriptions[page]}</p></div>
         {page==='send'&&<>
           {state.networkError&&<div className="notice error"><AlertCircle size={17}/><span>{state.networkError}</span></div>}
           {state.searchTimedOut&&ready&&!state.bluetooth.enabled&&<div className="notice"><Bluetooth size={18}/><span>仍未搜索到设备？启动蓝牙模式试试。</span><Button size="sm" variant="light" color="primary" onPress={()=>void changeMode(true)}>启用蓝牙模式</Button></div>}
@@ -177,7 +179,19 @@ export default function App() {
             <div className="stat-card"><div className="stat-top"><ArrowLeftRight size={14}/>传输总量</div><div className="stat-num">{bytes(completed.reduce((n,t)=>n+t.total,0))}</div></div>
             <div className="stat-card"><div className="stat-top"><Inbox size={14}/>正在进行</div><div className="stat-num">{running.length}<small>项任务</small></div></div>
           </div>
-          <div className="section-title"><h2>最近的传输</h2><Button size="sm" variant="light" startContent={<FolderOpen size={16}/>} onPress={()=>void call('reveal',{taskId:null})}>打开接收文件夹</Button></div>
+          <div className="section-title"><h2>最近的传输</h2><div className="history-actions">
+            <Dropdown placement="bottom-end">
+              <DropdownTrigger><Button isIconOnly size="sm" variant="light" aria-label="清理传输记录" isDisabled={!state.transfers.some(task=>!active(task))}><Trash2 size={17}/></Button></DropdownTrigger>
+              <DropdownMenu aria-label="清理记录时间范围" onAction={key=>void clearHistory(String(key))}>
+                <DropdownItem key="all">全部记录</DropdownItem>
+                <DropdownItem key="30d">最近 30 天</DropdownItem>
+                <DropdownItem key="7d">最近 7 天</DropdownItem>
+                <DropdownItem key="1d">最近 1 天</DropdownItem>
+                <DropdownItem key="1h">最近 1 小时</DropdownItem>
+              </DropdownMenu>
+            </Dropdown>
+            <Button size="sm" variant="light" startContent={<FolderOpen size={16}/>} onPress={()=>void call('reveal',{taskId:null})}>打开接收文件夹</Button>
+          </div></div>
           {state.transfers.length?<div className="history-list">{[...state.transfers].reverse().map(task=><TransferCard key={task.id} task={task} call={call}/>)}</div>:<div className="content-panel history-empty"><History size={38}/><h3>暂无传输记录</h3><p>完成一次发送或接收后，任务会出现在这里。</p><Button variant="flat" color="primary" onPress={()=>setPage('send')}>去发送文件<ArrowRight size={15}/></Button></div>}
         </>}
 
