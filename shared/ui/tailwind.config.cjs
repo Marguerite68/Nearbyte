@@ -1,4 +1,21 @@
-const {heroui} = require('@heroui/react');
+const {heroui}=require('@heroui/react');
+const plugin=require('tailwindcss/plugin');
 const path=require('node:path');
+const {tokens,variables}=require('./design-tokens.cjs');
+const {color}=tokens;
 const themeDir=path.dirname(require.resolve('@heroui/theme',{paths:[path.dirname(require.resolve('@heroui/react'))]}));
-module.exports={content:[path.join(__dirname,'src/**/*.{ts,tsx}'),path.join(themeDir,'**/*.{js,ts,jsx,tsx}')],theme:{extend:{colors:{brand:'#0071e3'}}},darkMode:'class',plugins:[heroui({themes:{light:{colors:{primary:{DEFAULT:'#0071e3',foreground:'#fff'},success:'#16a34a',danger:'#dc2626',foreground:'#1d1d1f',background:'#ffffff',default:{DEFAULT:'#d2d2d7',foreground:'#1d1d1f'}}}}})]};
+module.exports={
+  content:[path.join(__dirname,'src/**/*.{ts,tsx}'),path.join(themeDir,'**/*.{js,ts,jsx,tsx}')],
+  darkMode:'class',
+  theme:{extend:{fontFamily:{sans:[tokens.font.family]}}},
+  plugins:[heroui({defaultTheme:'dark',themes:{dark:{colors:{
+    background:color.page,foreground:color.ink,focus:color.ink,
+    primary:{DEFAULT:color.ink,foreground:color['on-white']},
+    secondary:{DEFAULT:color.key,foreground:color.ink},
+    success:{DEFAULT:color.ink,foreground:color['on-white']},
+    warning:{DEFAULT:color.ink,foreground:color['on-white']},
+    danger:{DEFAULT:color.ink,foreground:color['on-white']},
+    default:{DEFAULT:color.key,foreground:color.ink},
+    content1:color.sheet,content2:color.key,content3:color.lift,content4:color.lift,
+  }}}}),plugin(({addBase})=>addBase({':root':variables}))],
+};

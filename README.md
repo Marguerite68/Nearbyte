@@ -34,7 +34,11 @@ Tauri 的标准 APP 产物位于根目录 `target/release/bundle/`。构建脚�
 
 ## 目录
 
-Mac 界面按用户提供的 HTML 参考重新设计：白色主区、浅灰固定侧栏、近黑文字、蓝色主操作，以及统一的记录、设置和弹窗样式。侧栏使用 `shared/ui/public/branding/fasttransfer-wordmark.png` 品牌图；macOS 图标组由 `macos/src-tauri/icons/blue-gradient-transfer-source.png` 生成。参考界面保存在 `docs/design/fasttransfer-macos-apple.html`；其中示例数据和演示脚本不参与应用运行。窗口使用系统标题栏，内容区单独纵向滚动，发送页两个面板等宽等高。
+Mac 界面采用 [Onyx Chapters](DESIGN.md)：纯黑画布、白色主操作、炭灰控件和分段进度条。发送页直接显示文件队列，底部固定目标设备和发送操作，设备列表按需展开；记录页显示真实传输统计与任务列表；设置页将身份指纹和信任说明收在可展开区域。页面通过底部浮动胶囊导航切换，保留各页滚动位置。窗口使用系统深色标题栏；顶栏、发送操作和导航固定，仅内容区纵向滚动。界面不使用装饰性图片，文件与设备仅显示对应类型图标。
+
+统一 Token 位于 `shared/ui/design-tokens.cjs`，由 Tailwind 同时生成 CSS 变量与 HeroUI 深色主题；颜色、字体、圆角、间距和控件尺寸在此维护。`shared/ui/src/Onyx.tsx` 提供文件类型标识与分段进度条。风格原文位于根目录 `DESIGN.md`，参考图保存在 `docs/design/onyx-chapters.jpg`。旧 HTML 参考保留在 `docs/design/fasttransfer-macos-apple.html`。macOS 应用图标未调整。
+
+⌘K 打开命令面板，支持搜索、方向键和回车。⌘O 添加文件，⇧⌘O 添加文件夹，⌘V 粘贴，⌘↵ 发送，⌘1 / ⌘2 / ⌘3 切换页面，设置页 ⌘S 保存。输入框内保留原生粘贴与撤销。移除或清空队列即时反馈，失败回滚；通过提示条、撤销按钮或 ⌘Z 恢复上一次移除，保留顺序、项目标识和剪贴板图片。后续新增、再次移除或开始发送会更新或结束该次撤销机会。
 
 | 路径 | 内容 |
 | --- | --- |

@@ -87,6 +87,10 @@ fn clear_queue(state: tauri::State<AppState>) -> CmdResult<()> {
     state.engine.clear_queue().map_err(err)
 }
 #[tauri::command]
+fn undo_queue(state: tauri::State<AppState>) -> CmdResult<()> {
+    state.engine.undo_queue().map_err(err)
+}
+#[tauri::command]
 fn clear_history(state: tauri::State<AppState>, range: String) -> CmdResult<usize> {
     state.engine.clear_history(&range).map_err(err)
 }
@@ -317,6 +321,7 @@ fn main() {
             paste,
             remove_item,
             clear_queue,
+            undo_queue,
             clear_history,
             refresh,
             send,

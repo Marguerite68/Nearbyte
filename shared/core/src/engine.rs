@@ -18,6 +18,7 @@ pub type ChangeCallback = Arc<dyn Fn(Snapshot) + Send + Sync>;
 pub struct Engine {
     pub identity: Arc<Identity>,
     pub(crate) data: Mutex<Snapshot>,
+    queue_undo: Mutex<Option<Vec<QueueItem>>>,
     history: Mutex<HistoryStore>,
     config_path: PathBuf,
     callback: ChangeCallback,
@@ -55,6 +56,7 @@ impl Engine {
                 identity: identity.id.clone(),
                 settings,
                 queue: vec![],
+                can_undo_queue: false,
                 devices: vec![],
                 transfers,
                 requests: vec![],
@@ -65,6 +67,7 @@ impl Engine {
                 bluetooth: BluetoothStatus::default(),
             }),
             identity,
+            queue_undo: Mutex::new(None),
             history: Mutex::new(history),
             config_path,
             callback,
@@ -120,40 +123,77 @@ impl Engine {
         if data.queue.len() + entries.len() > 256 {
             bail!("待发送列表最多包含 256 个项目");
         }
+        let mut changed = false;
         for item in entries {
             if !data.queue.iter().any(|i| i.path == item.path) {
                 data.queue.push(item);
+                changed = true;
             }
+        }
+        if changed {
+            self.replace_queue_undo(&mut data, None);
         }
         drop(data);
         self.emit();
         Ok(())
     }
     pub fn remove_item(&self, id: &str) -> Result<()> {
-        if self.busy() {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
             bail!("任务进行中，请完成或取消后修改列表");
         }
-        let mut data = self.data.lock().unwrap();
         if let Some(i) = data.queue.iter().position(|i| i.id == id) {
-            let item = data.queue.remove(i);
-            if item.temporary {
-                let _ = std::fs::remove_file(item.path);
-            }
+            let before = data.queue.clone();
+            data.queue.remove(i);
+            self.replace_queue_undo(&mut data, Some(before));
         }
         drop(data);
         self.emit();
         Ok(())
     }
     pub fn clear_queue(&self) -> Result<()> {
-        if self.busy() {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
             bail!("任务进行中，不能清空列表");
         }
-        let queue = std::mem::take(&mut self.data.lock().unwrap().queue);
-        for item in queue {
-            if item.temporary {
+        if !data.queue.is_empty() {
+            let before = std::mem::take(&mut data.queue);
+            self.replace_queue_undo(&mut data, Some(before));
+        }
+        drop(data);
+        self.emit();
+        Ok(())
+    }
+    // One queue edit can be undone, including clipboard images. Keep its temporary
+    // files until the next queue edit; the macOS clipboard directory owns final cleanup.
+    // Always acquire data before queue_undo, including during undo and sending.
+    fn replace_queue_undo(&self, data: &mut Snapshot, next: Option<Vec<QueueItem>>) {
+        let mut history = self.queue_undo.lock().unwrap();
+        let previous = std::mem::replace(&mut *history, next);
+        data.can_undo_queue = history.is_some();
+        for item in previous.into_iter().flatten().filter(|item| item.temporary) {
+            let retained = data.queue.iter().any(|current| current.path == item.path)
+                || history
+                    .as_ref()
+                    .is_some_and(|queue| queue.iter().any(|current| current.path == item.path));
+            if !retained {
                 let _ = std::fs::remove_file(item.path);
             }
         }
+    }
+    pub fn undo_queue(&self) -> Result<()> {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
+            bail!("任务进行中，不能撤销队列修改");
+        }
+        let previous = self.queue_undo.lock().unwrap().take();
+        if let Some(queue) = previous {
+            data.queue = queue;
+            data.can_undo_queue = false;
+        } else {
+            bail!("没有可撤销的队列修改");
+        }
+        drop(data);
         self.emit();
         Ok(())
     }
@@ -438,7 +478,7 @@ impl Engine {
             .try_acquire_owned()
             .context("请等待当前发送任务结束")?;
         let items = {
-            let data = self.data.lock().unwrap();
+            let mut data = self.data.lock().unwrap();
             if data
                 .transfers
                 .iter()
@@ -449,6 +489,7 @@ impl Engine {
             if data.queue.is_empty() {
                 bail!("请先添加文件");
             }
+            self.replace_queue_undo(&mut data, None);
             data.queue.clone()
         };
         let (id, token) = self.new_task(

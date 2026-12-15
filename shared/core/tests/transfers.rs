@@ -41,6 +41,84 @@ fn channel(receiver: &Arc<Engine>, expected: &str) -> (Device, Connector) {
         Box::new(move || Box::pin(async move { Ok(Box::new(client) as BoxStream) }));
     (device, connector)
 }
+#[tokio::test]
+async fn queue_undo_restores_order_ids_and_clipboard_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    let file = dir.path().join("document.txt");
+    let clipboard = dir.path().join("clipboard.png");
+    std::fs::write(&file, b"document").unwrap();
+    std::fs::write(&clipboard, b"clipboard image").unwrap();
+    app.add_paths(vec![file], false).await.unwrap();
+    app.add_paths(vec![clipboard.clone()], true).await.unwrap();
+    let original = app.snapshot().queue;
+    let ids: Vec<_> = original.iter().map(|item| item.id.clone()).collect();
+
+    app.remove_item(&original[1].id).unwrap();
+    assert_eq!(app.snapshot().queue.len(), 1);
+    assert!(app.snapshot().can_undo_queue);
+    assert!(clipboard.exists());
+    app.undo_queue().unwrap();
+    assert_eq!(
+        app.snapshot()
+            .queue
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    assert!(app.snapshot().queue[1].temporary);
+    assert_eq!(std::fs::read(&clipboard).unwrap(), b"clipboard image");
+    assert!(!app.snapshot().can_undo_queue);
+    assert!(app.undo_queue().is_err());
+
+    app.clear_queue().unwrap();
+    assert!(app.snapshot().queue.is_empty());
+    assert!(clipboard.exists());
+    app.undo_queue().unwrap();
+    assert_eq!(
+        app.snapshot()
+            .queue
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+}
+
+#[tokio::test]
+async fn queue_undo_invalidates_on_next_edit_and_cleans_only_unreferenced_temporary_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    let first = dir.path().join("clipboard-a.png");
+    let second = dir.path().join("clipboard-b.png");
+    let permanent = dir.path().join("keep.txt");
+    for path in [&first, &second, &permanent] {
+        std::fs::write(path, b"test").unwrap();
+    }
+    app.add_paths(vec![first.clone(), second.clone()], true)
+        .await
+        .unwrap();
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    let queue = app.snapshot().queue;
+    app.remove_item(&queue[0].id).unwrap();
+    app.remove_item(&queue[1].id).unwrap();
+    assert!(!first.exists());
+    assert!(second.exists());
+    assert!(permanent.exists());
+    // A duplicate add is not an edit and must not destroy the undo opportunity.
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    assert!(app.snapshot().can_undo_queue);
+    app.undo_queue().unwrap();
+    assert_eq!(app.snapshot().queue.len(), 2);
+    app.clear_queue().unwrap();
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    assert!(!second.exists());
+    assert!(permanent.exists());
+    assert!(!app.snapshot().can_undo_queue);
+    assert!(app.undo_queue().is_err());
+}
+
 #[test]
 fn close_preference_defaults_for_legacy_settings_and_persists_independently() {
     let dir = tempfile::tempdir().unwrap();
