@@ -3,6 +3,7 @@ pub mod engine;
 pub mod files;
 pub mod identity;
 pub mod model;
+pub mod platform;
 pub mod protocol;
 pub use engine::Engine;
 pub use model::*;

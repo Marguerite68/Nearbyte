@@ -6,6 +6,8 @@ target/
 *.log
 macos/artifacts/
 macos/src-tauri/gen/
+windows/src-tauri/gen/
+windows/artifacts/
 .env
 .env.*
 !.env.example

@@ -1,14 +1,10 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,symlinkSync,rmSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,symlinkSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {cargoEnvironment} from './toolchain.mjs';
 import {resolve} from 'node:path';
 const root = resolve(import.meta.dirname, '..');
-const env = {...process.env, MACOSX_DEPLOYMENT_TARGET:'13.0'};
-if (existsSync(resolve(root, '.toolchain/cargo/bin/cargo'))) {
-  env.CARGO_HOME = resolve(root, '.toolchain/cargo');
-  env.RUSTUP_HOME = resolve(root, '.toolchain/rustup');
-  env.PATH = `${env.CARGO_HOME}/bin:${env.PATH}`;
-}
+const env = {...cargoEnvironment(), MACOSX_DEPLOYMENT_TARGET:'13.0'};
 const args=process.argv.slice(2);
 // Tauri's Finder-layout DMG script requires Apple Events. Package a plain drag-to-
 // Applications DMG with hdiutil so builds also work without Finder automation.

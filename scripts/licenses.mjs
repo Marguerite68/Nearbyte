@@ -2,9 +2,9 @@ import {readFileSync,readdirSync,existsSync,mkdirSync,writeFileSync} from 'node:
 import {resolve,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {cargoEnvironment} from './toolchain.mjs';
 const root=resolve(import.meta.dirname,'..');
-const env={...process.env};
-if(existsSync(resolve(root,'.toolchain/cargo/bin/cargo'))){env.CARGO_HOME=resolve(root,'.toolchain/cargo');env.RUSTUP_HOME=resolve(root,'.toolchain/rustup');env.PATH=`${env.CARGO_HOME}/bin:${env.PATH}`;}
+const env=cargoEnvironment();
 const result=spawnSync('cargo',['metadata','--offline','--format-version','1'],{cwd:root,env,encoding:'utf8',maxBuffer:20*1024*1024});
 if(result.status!==0){console.error(result.stderr||result.error);process.exit(1);}
 const metadata=JSON.parse(result.stdout);

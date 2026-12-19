@@ -1,8 +1,10 @@
 # FastTransfer
 
-根据 [需求与技术共识](需求与技术共识.md) 实现的 macOS 桌面程序，支持 macOS 13 及以上。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用 Rust。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
+根据 [需求与技术共识](需求与技术共识.md) 实现的桌面程序。macOS 版本支持 macOS 13 及以上；Windows 版本目前完成启动与设备身份切片，尚未接入传输。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用共享 Rust 核心。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
 
-## 使用
+Windows 当前功能和启动步骤见 [Windows 开发说明](docs/WINDOWS.md)。
+
+## macOS 使用
 
 构建产物在 `macos/artifacts/`。打开 `FastTransfer.dmg`，将 `FastTransfer.app` 拖入“应用程序”，再启动。内部版本使用 ad-hoc 签名，未进行 Apple 公证；其他 Mac 首次打开如被 Gatekeeper 拦截，可在“系统设置 → 隐私与安全性”中手动允许。
 
@@ -16,7 +18,7 @@
 
 蓝牙按需开启：无可用 IPv4 网络时尝试自动启用；20 秒局域网搜索无结果时提供开启按钮；点击右上角连接状态，在下拉菜单中切换局域网或蓝牙模式。蓝牙模式只显示蓝牙设备，且两端都需要启用蓝牙模式。系统蓝牙关闭时需要用户在系统设置开启。一次主动扫描为八秒，完成后查询 FastTransfer SDP 服务，不连续扫描。首次连接由系统 API 发起配对，必要时提示核对配对码或输入 PIN；配对不等于应用信任。蓝牙发送前必须确认速度提示。手动选择连接模式后，自动回退不再覆盖该选择；重新启动程序后恢复默认自动判断。切回局域网会停止蓝牙扫描、撤销相关回调和服务，清理旧蓝牙错误。错误提示中的“重试”按当前模式重置连接状态并重新搜索，不自动切换模式。
 
-## 开发与构建
+## macOS 开发与构建
 
 需要 Node.js、Rust stable 和 Apple Command Line Tools（`xcode-select --install`）。不需要完整 Xcode。首次安装依赖需要互联网，使用和传输不需要互联网。
 
@@ -41,7 +43,7 @@ Mac 界面按用户提供的 HTML 参考重新设计：白色主区、浅灰固�
 | `shared/ui/` | 可复用 React 界面 |
 | `shared/core/` | 身份、任务、设置、打包、发现、TLS 协议及集成测试 |
 | `macos/src-tauri/` | macOS 壳、窗口生命周期、菜单栏、命令和原生接口 |
-| `windows/` | 留给 Windows 端；本次没有实现 Windows 程序 |
+| `windows/` | Windows Tauri 壳；目前支持共享页面、设备身份及默认接收目录展示 |
 | `docs/PROTOCOL.md` | Windows 对接协议与身份认证格式 |
 | `docs/VALIDATION.md` | 验证结果与仍需双机实测的内容 |
 | `legal/` | 锁定依赖的许可证声明和上游原文 |
@@ -50,7 +52,9 @@ Mac 界面按用户提供的 HTML 参考重新设计：白色主区、浅灰固�
 
 ## 实现边界
 
-本次实现了 macOS 应用和可复用核心。跨 Windows 的实际互传、经典蓝牙首次配对与重连、路由器隔离与防火墙差异、Intel Mac、其他 Mac 的 Gatekeeper 打开流程，以及两端发布版资源占用需要真实设备验收。代码实现与单机测试不能替代这些验证。程序不与 AirDrop 或 Quick Share 互通。
+Windows 启动与开发步骤见 [Windows 开发说明](docs/WINDOWS.md)。当前 Windows 应用默认打开设置页，展示真实设备身份和系统下载目录下的 `FastTransfer` 路径；完整退出后再次启动会复用原身份。传输、修改设置、剪贴板、托盘和蓝牙入口暂不启用，也不会启动接收监听或公告服务。Windows 安装包在后续交付切片实现。
+
+macOS 应用和可复用核心已实现。跨 Windows 的实际互传、经典蓝牙首次配对与重连、路由器隔离与防火墙差异、Intel Mac、其他 Mac 的 Gatekeeper 打开流程，以及两端发布版资源占用需要真实设备验收。代码实现与单机测试不能替代这些验证。程序不与 AirDrop 或 Quick Share 互通。
 
 符号链接及特殊文件不进入 ZIP，避免无意发送链接目标或阻塞打包；包含它们的文件夹会给出错误。ZIP 使用 Stored 模式，保留目录结构并支持 ZIP64，以减少大媒体文件的 CPU 占用。文件名中的跨平台不兼容字符会替换为下划线，超长顶层名称缩短；常规名称保持原样。
 

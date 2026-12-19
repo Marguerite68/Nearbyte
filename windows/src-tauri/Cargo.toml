@@ -1,0 +1,17 @@
+[package]
+name = "fasttransfer-windows"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+fasttransfer-core = { path = "../../shared/core" }
+anyhow = "1"
+
+[dev-dependencies]
+tempfile = "3"

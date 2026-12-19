@@ -4,7 +4,7 @@
 
 ## 发现
 
-DNS-SD 服务类型 `_fasttransfer._tcp.local.`，主机名 `fasttransfer-<identity 前 16 个十六进制字符>.local.`。TXT 字段为 `version=1`、`id=<完整身份指纹>`、`name=<设备名>`、`platform=macOS`（Windows 端改为 Windows）。TCP 端口由监听器选择，通过 SRV 公告。当前 LAN 监听和发现使用 IPv4；无可用非回环 IPv4 地址时判定 LAN 不可用。多网卡分别公告，发送依次尝试地址。接口变化每十秒检查；可互通性最终由连接结果判断。
+DNS-SD 服务类型 `_fasttransfer._tcp.local.`，主机名 `fasttransfer-<identity 前 16 个十六进制字符>.local.`。TXT 字段为 `version=1`、`id=<完整身份指纹>`、`name=<设备名>`、`platform=<系统平台>`；共享核心根据编译目标填入 `macOS` 或 `Windows`。TCP 端口由监听器选择，通过 SRV 公告。当前 LAN 监听和发现使用 IPv4；无可用非回环 IPv4 地址时判定 LAN 不可用。多网卡分别公告，发送依次尝试地址。接口变化每十秒检查；可互通性最终由连接结果判断。
 
 蓝牙 SDP UUID 为 `7d2e4f10-6b91-4ec8-a739-c49218542301`，服务名 FastTransfer，ProtocolDescriptorList 包含 L2CAP UUID `0x0100` 和 RFCOMM UUID `0x0003` 及 channel ID（uint8）。channel ID 由服务发布返回值取得，不硬编码为发送目标。非持久服务，只在启用蓝牙及程序运行期间存在。Windows 端需要枚举此 UUID 对应的经典蓝牙服务并建立 RFCOMM Socket。
 

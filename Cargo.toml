@@ -1,5 +1,5 @@
 [workspace]
-members = ["shared/core", "macos/src-tauri"]
+members = ["shared/core", "macos/src-tauri", "windows/src-tauri"]
 resolver = "2"
 
 [profile.release]

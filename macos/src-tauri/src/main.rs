@@ -1,6 +1,6 @@
 mod connection_mode;
 mod native;
-use fasttransfer_core::{Engine, Snapshot};
+use fasttransfer_core::{platform, Engine, Snapshot};
 use std::{
     path::PathBuf,
     sync::{
@@ -29,6 +29,18 @@ mod temp_dir {
 type CmdResult<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+#[tauri::command]
+fn desktop_capabilities() -> Vec<&'static str> {
+    vec![
+        "transfer",
+        "fileDrop",
+        "clipboard",
+        "background",
+        "settings",
+        "bluetooth",
+        "reveal",
+    ]
 }
 #[tauri::command]
 fn snapshot(state: tauri::State<AppState>) -> Snapshot {
@@ -307,6 +319,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .invoke_handler(tauri::generate_handler![
+            desktop_capabilities,
             snapshot,
             add_paths,
             choose_items,
@@ -334,7 +347,7 @@ fn main() {
             let engine = Engine::new(
                 &config,
                 downloads,
-                "我的 Mac".into(),
+                platform::default_device_name(),
                 Arc::new(move |snap| {
                     let request = !snap.requests.is_empty();
                     let _ = handle.emit("state-changed", &snap);

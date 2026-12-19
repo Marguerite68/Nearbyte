@@ -43,7 +43,7 @@ impl Discovery {
         let mut props = HashMap::new();
         props.insert("id".to_string(), engine.identity.id.clone());
         props.insert("name".into(), engine.name());
-        props.insert("platform".into(), "macOS".into());
+        props.insert("platform".into(), crate::platform::name().into());
         props.insert("version".into(), "1".into());
         let short = &engine.identity.id[..16];
         let host = format!("fasttransfer-{short}.local.");

@@ -84,6 +84,7 @@ pub struct BluetoothStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub identity: String,
+    pub platform: String,
     pub settings: Settings,
     pub queue: Vec<QueueItem>,
     pub devices: Vec<Device>,

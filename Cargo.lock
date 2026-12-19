@@ -1089,6 +1089,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fasttransfer-windows"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fasttransfer-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "tempfile",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

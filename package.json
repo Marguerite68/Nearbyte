@@ -6,6 +6,8 @@
     "build": "tsc -p shared/ui/tsconfig.json && vite build --config shared/ui/vite.config.ts",
     "mac:dev": "node scripts/tauri.mjs dev",
     "mac:build": "node scripts/tauri.mjs build",
+    "win:dev": "node scripts/windows.mjs dev",
+    "win:build": "node scripts/windows.mjs build --no-bundle",
     "test:core": "node scripts/cargo.mjs test -p fasttransfer-core",
     "test:bluetooth": "node scripts/test-bluetooth.mjs",
     "licenses": "node scripts/licenses.mjs"

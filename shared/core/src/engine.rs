@@ -48,6 +48,7 @@ impl Engine {
         let engine = Arc::new(Self {
             data: Mutex::new(Snapshot {
                 identity: identity.id.clone(),
+                platform: crate::platform::name().into(),
                 settings,
                 queue: vec![],
                 devices: vec![],
