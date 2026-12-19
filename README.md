@@ -1,6 +1,6 @@
 # FastTransfer
 
-根据 [需求与技术共识](需求与技术共识.md) 实现的桌面程序。macOS 版本支持 macOS 13 及以上；Windows 版本目前完成启动与设备身份切片，尚未接入传输。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用共享 Rust 核心。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
+根据 [需求与技术共识](需求与技术共识.md) 实现的桌面程序。macOS 版本支持 macOS 13 及以上；Windows 版本已接入局域网设备发现和双向文件传输。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用共享 Rust 核心。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
 
 Windows 当前功能和启动步骤见 [Windows 开发说明](docs/WINDOWS.md)。
 
@@ -47,7 +47,7 @@ Mac 界面采用 [Onyx Chapters](DESIGN.md)：纯黑画布、白色主操作、�
 | `shared/ui/` | 可复用 React 界面 |
 | `shared/core/` | 身份、任务、设置、打包、发现、TLS 协议及集成测试 |
 | `macos/src-tauri/` | macOS 壳、窗口生命周期、菜单栏、命令和原生接口 |
-| `windows/` | Windows Tauri 壳；目前支持共享页面、设备身份及默认接收目录展示 |
+| `windows/` | Windows Tauri 壳、局域网发现、文件选择及收发命令 |
 | `docs/PROTOCOL.md` | Windows 对接协议与身份认证格式 |
 | `docs/VALIDATION.md` | 验证结果与仍需双机实测的内容 |
 | `legal/` | 锁定依赖的许可证声明和上游原文 |
@@ -56,7 +56,7 @@ Mac 界面采用 [Onyx Chapters](DESIGN.md)：纯黑画布、白色主操作、�
 
 ## 实现边界
 
-Windows 启动与开发步骤见 [Windows 开发说明](docs/WINDOWS.md)。当前 Windows 应用默认打开设置页，展示真实设备身份和系统下载目录下的 `FastTransfer` 路径；完整退出后再次启动会复用原身份。传输、修改设置、剪贴板、托盘和蓝牙入口暂不启用，也不会启动接收监听或公告服务。Windows 安装包在后续交付切片实现。
+Windows 启动与开发步骤见 [Windows 开发说明](docs/WINDOWS.md)。当前 Windows 应用启动时开启局域网发现与接收，支持文件选择、接收确认、进度、取消及结果展示。设备身份在重启后复用。修改设置、设备信任、剪贴板、托盘和蓝牙将在后续切片接入，Windows 安装包也在后续交付切片实现。
 
 macOS 应用和可复用核心已实现。跨 Windows 的实际互传、经典蓝牙首次配对与重连、路由器隔离与防火墙差异、Intel Mac、其他 Mac 的 Gatekeeper 打开流程，以及两端发布版资源占用需要真实设备验收。代码实现与单机测试不能替代这些验证。程序不与 AirDrop 或 Quick Share 互通。
 

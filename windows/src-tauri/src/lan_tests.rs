@@ -1,0 +1,138 @@
+use crate::application::create_engine;
+use fasttransfer_core::{Device, Engine};
+use std::{sync::Arc, time::Duration};
+
+async fn until(predicate: impl Fn() -> bool) {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !predicate() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("局域网测试超时");
+}
+
+async fn listener(engine: Arc<Engine>) -> (Device, tokio::task::JoinHandle<()>) {
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let device = Device {
+        id: engine.identity.id.clone(),
+        name: engine.name(),
+        platform: "Windows".into(),
+        transport: "lan".into(),
+        addresses: vec!["127.0.0.1".into()],
+        port: socket.local_addr().unwrap().port(),
+    };
+    let task = tokio::spawn(async move {
+        loop {
+            let (stream, _) = socket.accept().await.unwrap();
+            engine.accept_stream(Box::new(stream), "lan".into());
+        }
+    });
+    (device, task)
+}
+
+#[tokio::test]
+async fn real_tcp_transfers_both_directions_with_approval_rejection_and_cancellation() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let first = create_engine(
+        &a.path().join("config"),
+        a.path().join("下载"),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let second = create_engine(
+        &b.path().join("config"),
+        b.path().join("下载"),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let (first_device, first_listener) = listener(first.clone()).await;
+    let (second_device, second_listener) = listener(second.clone()).await;
+    let source = a.path().join("单文件.bin");
+    let content = vec![0x5a; 2 * 1024 * 1024 + 13];
+    std::fs::write(&source, &content).unwrap();
+    first.add_paths(vec![source], false).await.unwrap();
+    let saved = b.path().join("下载/FastTransfer/单文件.bin");
+    for accept in [false, true] {
+        first
+            .start_send(second_device.clone(), None, false)
+            .await
+            .unwrap();
+        until(|| !second.snapshot().requests.is_empty()).await;
+        let request = second.snapshot().requests[0].clone();
+        assert_eq!(request.transport, "lan");
+        second.decide(&request.id, accept, false).unwrap();
+        until(|| !first.busy() && !second.busy()).await;
+        assert_eq!(
+            first.snapshot().transfers.last().unwrap().phase,
+            if accept { "completed" } else { "failed" }
+        );
+        if !accept {
+            assert!(!saved.exists());
+        }
+    }
+    assert_eq!(std::fs::read(&saved).unwrap(), content);
+    second.add_paths(vec![saved], false).await.unwrap();
+    second.start_send(first_device, None, false).await.unwrap();
+    until(|| !first.snapshot().requests.is_empty()).await;
+    first
+        .decide(&first.snapshot().requests[0].id, true, false)
+        .unwrap();
+    until(|| !first.busy() && !second.busy()).await;
+    assert_eq!(
+        std::fs::read(a.path().join("下载/FastTransfer/单文件.bin")).unwrap(),
+        content
+    );
+
+    let id = first.start_send(second_device, None, false).await.unwrap();
+    until(|| !second.snapshot().requests.is_empty()).await;
+    first.cancel(&id).unwrap();
+    until(|| !first.busy()).await;
+    second
+        .decide(&second.snapshot().requests[0].id, false, false)
+        .unwrap();
+    until(|| !second.busy()).await;
+    assert_eq!(
+        first.snapshot().transfers.last().unwrap().phase,
+        "cancelled"
+    );
+    assert!(std::fs::read_dir(b.path().join("下载/FastTransfer"))
+        .unwrap()
+        .all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".part")));
+    first_listener.abort();
+    second_listener.abort();
+}
+
+#[tokio::test]
+#[ignore = "需要可用网卡及本机多播权限"]
+async fn mdns_discovers_both_windows_instances() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let first = create_engine(a.path(), a.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let second = create_engine(b.path(), b.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    first.start();
+    second.start();
+    until(|| {
+        first
+            .snapshot()
+            .devices
+            .iter()
+            .any(|device| device.id == second.identity.id)
+            && second
+                .snapshot()
+                .devices
+                .iter()
+                .any(|device| device.id == first.identity.id)
+    })
+    .await;
+    assert!(first
+        .snapshot()
+        .devices
+        .iter()
+        .all(|device| device.platform == "Windows" && device.transport == "lan"));
+}
