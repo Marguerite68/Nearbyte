@@ -87,6 +87,7 @@ pub struct Snapshot {
     pub platform: String,
     pub settings: Settings,
     pub queue: Vec<QueueItem>,
+    pub can_undo_queue: bool,
     pub devices: Vec<Device>,
     pub transfers: Vec<Transfer>,
     pub requests: Vec<ReceiveRequest>,

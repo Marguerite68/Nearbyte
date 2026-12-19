@@ -41,6 +41,84 @@ fn channel(receiver: &Arc<Engine>, expected: &str) -> (Device, Connector) {
         Box::new(move || Box::pin(async move { Ok(Box::new(client) as BoxStream) }));
     (device, connector)
 }
+#[tokio::test]
+async fn queue_undo_restores_order_ids_and_clipboard_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    let file = dir.path().join("document.txt");
+    let clipboard = dir.path().join("clipboard.png");
+    std::fs::write(&file, b"document").unwrap();
+    std::fs::write(&clipboard, b"clipboard image").unwrap();
+    app.add_paths(vec![file], false).await.unwrap();
+    app.add_paths(vec![clipboard.clone()], true).await.unwrap();
+    let original = app.snapshot().queue;
+    let ids: Vec<_> = original.iter().map(|item| item.id.clone()).collect();
+
+    app.remove_item(&original[1].id).unwrap();
+    assert_eq!(app.snapshot().queue.len(), 1);
+    assert!(app.snapshot().can_undo_queue);
+    assert!(clipboard.exists());
+    app.undo_queue().unwrap();
+    assert_eq!(
+        app.snapshot()
+            .queue
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    assert!(app.snapshot().queue[1].temporary);
+    assert_eq!(std::fs::read(&clipboard).unwrap(), b"clipboard image");
+    assert!(!app.snapshot().can_undo_queue);
+    assert!(app.undo_queue().is_err());
+
+    app.clear_queue().unwrap();
+    assert!(app.snapshot().queue.is_empty());
+    assert!(clipboard.exists());
+    app.undo_queue().unwrap();
+    assert_eq!(
+        app.snapshot()
+            .queue
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+}
+
+#[tokio::test]
+async fn queue_undo_invalidates_on_next_edit_and_cleans_only_unreferenced_temporary_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    let first = dir.path().join("clipboard-a.png");
+    let second = dir.path().join("clipboard-b.png");
+    let permanent = dir.path().join("keep.txt");
+    for path in [&first, &second, &permanent] {
+        std::fs::write(path, b"test").unwrap();
+    }
+    app.add_paths(vec![first.clone(), second.clone()], true)
+        .await
+        .unwrap();
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    let queue = app.snapshot().queue;
+    app.remove_item(&queue[0].id).unwrap();
+    app.remove_item(&queue[1].id).unwrap();
+    assert!(!first.exists());
+    assert!(second.exists());
+    assert!(permanent.exists());
+    // A duplicate add is not an edit and must not destroy the undo opportunity.
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    assert!(app.snapshot().can_undo_queue);
+    app.undo_queue().unwrap();
+    assert_eq!(app.snapshot().queue.len(), 2);
+    app.clear_queue().unwrap();
+    app.add_paths(vec![permanent.clone()], false).await.unwrap();
+    assert!(!second.exists());
+    assert!(permanent.exists());
+    assert!(!app.snapshot().can_undo_queue);
+    assert!(app.undo_queue().is_err());
+}
+
 #[test]
 fn close_preference_defaults_for_legacy_settings_and_persists_independently() {
     let dir = tempfile::tempdir().unwrap();
@@ -76,6 +154,61 @@ fn close_preference_defaults_for_legacy_settings_and_persists_independently() {
             .minimize_on_close
     );
 }
+#[test]
+fn transfer_history_is_unbounded_and_can_be_cleared_by_range_without_removing_active_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = engine(dir.path(), "Mac");
+    for index in 0..65 {
+        let (id, _) = app
+            .new_task(format!("file-{index}"), "PC".into(), "send", "lan", 1)
+            .unwrap();
+        app.finish(&id, Ok(None));
+    }
+    assert_eq!(app.snapshot().transfers.len(), 65);
+    let reopened = engine(dir.path(), "Mac");
+    assert_eq!(reopened.snapshot().transfers.len(), 65);
+    assert_eq!(reopened.clear_history("1h").unwrap(), 65);
+    assert!(reopened.snapshot().transfers.is_empty());
+
+    let (old, _) = reopened
+        .new_task("old".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&old, Ok(None));
+    let (recent, _) = reopened
+        .new_task("recent".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&recent, Ok(None));
+    rusqlite::Connection::open(dir.path().join("config/history.sqlite3"))
+        .unwrap()
+        .execute("UPDATE transfers SET started_at = 1 WHERE id = ?1", [&old])
+        .unwrap();
+    let reopened = engine(dir.path(), "Mac");
+    assert_eq!(reopened.clear_history("30d").unwrap(), 1);
+    let remaining = reopened.snapshot().transfers;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, old);
+    assert_eq!(reopened.clear_history("all").unwrap(), 1);
+
+    let (completed, _) = reopened
+        .new_task("done".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    reopened.finish(&completed, Ok(None));
+    let (active, _) = reopened
+        .new_task("active".into(), "PC".into(), "send", "lan", 1)
+        .unwrap();
+    assert_eq!(reopened.clear_history("all").unwrap(), 1);
+    let remaining = reopened.snapshot().transfers;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, active);
+    let after_restart = engine(dir.path(), "Mac");
+    let interrupted = after_restart.snapshot().transfers;
+    assert_eq!(interrupted.len(), 1);
+    assert_eq!(interrupted[0].phase, "failed");
+    assert!(interrupted[0].error.as_deref().unwrap().contains("未完成"));
+    assert_eq!(after_restart.clear_history("all").unwrap(), 1);
+    assert!(after_restart.clear_history("invalid").is_err());
+}
+
 #[test]
 fn identity_persists_and_rejects_forged_signatures() {
     let dir = tempfile::tempdir().unwrap();

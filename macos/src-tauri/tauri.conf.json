@@ -7,7 +7,7 @@
     "devUrl":"http://localhost:1420", "frontendDist":"../../shared/ui/dist"
   },
   "app": {
-    "windows":[{"label":"main","title":"FastTransfer","width":1080,"height":760,"minWidth":860,"minHeight":620,"backgroundColor":"#FFFFFF"}],
+    "windows":[{"label":"main","title":"FastTransfer","width":1080,"height":760,"minWidth":860,"minHeight":620,"backgroundColor":"#000000","theme":"Dark"}],
     "security":{"csp":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"}
   },
   "bundle": {

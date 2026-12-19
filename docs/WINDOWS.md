@@ -34,6 +34,10 @@ npm run win:build
 
 ## 验证
 
+合并新版共享 UI 后，Windows 使用相同的 Onyx 深色布局和品牌图标，窗口标题栏设为深色。命令面板使用 Ctrl+K，页面、文件操作与设置快捷键按 Windows 显示 Ctrl。命令面板按桌面壳已声明的能力筛选操作，尚未接入的传输、粘贴和后台接收操作保持不可用。
+
+本机以 Rust GNU 工具链通过 12 项核心测试及 2 项 Windows 启动测试，并生成内嵌页面的调试版 EXE。Windows 10 窗口检查确认深色界面、默认设备信息和 Ctrl+K 命令面板正常。MSVC 构建与 macOS 实机回归尚未验证。
+
 ```powershell
 npm run build
 node scripts/cargo.mjs test -p fasttransfer-core -p fasttransfer-windows

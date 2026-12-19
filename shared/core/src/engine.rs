@@ -1,5 +1,6 @@
 use crate::{
     files,
+    history::HistoryStore,
     identity::{atomic_json, Identity},
     model::*,
     protocol,
@@ -17,6 +18,8 @@ pub type ChangeCallback = Arc<dyn Fn(Snapshot) + Send + Sync>;
 pub struct Engine {
     pub identity: Arc<Identity>,
     pub(crate) data: Mutex<Snapshot>,
+    queue_undo: Mutex<Option<Vec<QueueItem>>>,
+    history: Mutex<HistoryStore>,
     config_path: PathBuf,
     callback: ChangeCallback,
     cancellations: Mutex<HashMap<String, CancellationToken>>,
@@ -34,6 +37,9 @@ impl Engine {
         callback: ChangeCallback,
     ) -> Result<Arc<Self>> {
         let identity = Identity::load(dir)?;
+        let mut history = HistoryStore::open(&dir.join("history.sqlite3"))?;
+        history.mark_interrupted()?;
+        let transfers = history.load()?;
         let config_path = dir.join("settings.json");
         let settings = if config_path.exists() {
             serde_json::from_slice(&std::fs::read(&config_path)?).context("设置文件损坏")?
@@ -51,8 +57,9 @@ impl Engine {
                 platform: crate::platform::name().into(),
                 settings,
                 queue: vec![],
+                can_undo_queue: false,
                 devices: vec![],
-                transfers: vec![],
+                transfers,
                 requests: vec![],
                 lan_available: crate::discovery::has_lan(),
                 searching: false,
@@ -61,6 +68,8 @@ impl Engine {
                 bluetooth: BluetoothStatus::default(),
             }),
             identity,
+            queue_undo: Mutex::new(None),
+            history: Mutex::new(history),
             config_path,
             callback,
             cancellations: Mutex::new(HashMap::new()),
@@ -115,42 +124,101 @@ impl Engine {
         if data.queue.len() + entries.len() > 256 {
             bail!("待发送列表最多包含 256 个项目");
         }
+        let mut changed = false;
         for item in entries {
             if !data.queue.iter().any(|i| i.path == item.path) {
                 data.queue.push(item);
+                changed = true;
             }
+        }
+        if changed {
+            self.replace_queue_undo(&mut data, None);
         }
         drop(data);
         self.emit();
         Ok(())
     }
     pub fn remove_item(&self, id: &str) -> Result<()> {
-        if self.busy() {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
             bail!("任务进行中，请完成或取消后修改列表");
         }
-        let mut data = self.data.lock().unwrap();
         if let Some(i) = data.queue.iter().position(|i| i.id == id) {
-            let item = data.queue.remove(i);
-            if item.temporary {
-                let _ = std::fs::remove_file(item.path);
-            }
+            let before = data.queue.clone();
+            data.queue.remove(i);
+            self.replace_queue_undo(&mut data, Some(before));
         }
         drop(data);
         self.emit();
         Ok(())
     }
     pub fn clear_queue(&self) -> Result<()> {
-        if self.busy() {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
             bail!("任务进行中，不能清空列表");
         }
-        let queue = std::mem::take(&mut self.data.lock().unwrap().queue);
-        for item in queue {
-            if item.temporary {
+        if !data.queue.is_empty() {
+            let before = std::mem::take(&mut data.queue);
+            self.replace_queue_undo(&mut data, Some(before));
+        }
+        drop(data);
+        self.emit();
+        Ok(())
+    }
+    // One queue edit can be undone, including clipboard images. Keep its temporary
+    // files until the next queue edit; the macOS clipboard directory owns final cleanup.
+    // Always acquire data before queue_undo, including during undo and sending.
+    fn replace_queue_undo(&self, data: &mut Snapshot, next: Option<Vec<QueueItem>>) {
+        let mut history = self.queue_undo.lock().unwrap();
+        let previous = std::mem::replace(&mut *history, next);
+        data.can_undo_queue = history.is_some();
+        for item in previous.into_iter().flatten().filter(|item| item.temporary) {
+            let retained = data.queue.iter().any(|current| current.path == item.path)
+                || history
+                    .as_ref()
+                    .is_some_and(|queue| queue.iter().any(|current| current.path == item.path));
+            if !retained {
                 let _ = std::fs::remove_file(item.path);
             }
         }
+    }
+    pub fn undo_queue(&self) -> Result<()> {
+        let mut data = self.data.lock().unwrap();
+        if data.transfers.iter().any(Transfer::active) {
+            bail!("任务进行中，不能撤销队列修改");
+        }
+        let previous = self.queue_undo.lock().unwrap().take();
+        if let Some(queue) = previous {
+            data.queue = queue;
+            data.can_undo_queue = false;
+        } else {
+            bail!("没有可撤销的队列修改");
+        }
+        drop(data);
         self.emit();
         Ok(())
+    }
+    pub fn clear_history(&self, range: &str) -> Result<usize> {
+        let now = crate::now();
+        let cutoff = match range {
+            "all" => None,
+            "30d" => Some(now.saturating_sub(30 * 24 * 60 * 60)),
+            "7d" => Some(now.saturating_sub(7 * 24 * 60 * 60)),
+            "1d" => Some(now.saturating_sub(24 * 60 * 60)),
+            "1h" => Some(now.saturating_sub(60 * 60)),
+            _ => bail!("无效的历史记录时间范围"),
+        };
+        let history = self.history.lock().unwrap();
+        let removed = history.clear_before(cutoff)?;
+        let mut data = self.data.lock().unwrap();
+        data.transfers
+            .retain(|task| task.active() || cutoff.is_some_and(|time| task.started_at < time));
+        drop(data);
+        drop(history);
+        if removed > 0 {
+            self.emit();
+        }
+        Ok(removed)
     }
     pub fn save_settings(&self, name: String, dir: String) -> Result<()> {
         let name = name.trim().to_string();
@@ -237,20 +305,10 @@ impl Engine {
         direction: &str,
         transport: &str,
         total: u64,
-    ) -> (String, CancellationToken) {
+    ) -> Result<(String, CancellationToken)> {
         let id = uuid::Uuid::new_v4().to_string();
         let token = CancellationToken::new();
-        self.cancellations
-            .lock()
-            .unwrap()
-            .insert(id.clone(), token.clone());
-        let mut data = self.data.lock().unwrap();
-        if data.transfers.len() >= 64 {
-            if let Some(i) = data.transfers.iter().position(|t| !t.active()) {
-                data.transfers.remove(i);
-            }
-        }
-        data.transfers.push(Transfer {
+        let task = Transfer {
             id: id.clone(),
             name,
             device_name: device,
@@ -262,63 +320,94 @@ impl Engine {
             error: None,
             saved_path: None,
             started_at: crate::now(),
-        });
-        drop(data);
-        self.emit();
-        (id, token)
-    }
-    pub fn progress(&self, id: &str, phase: &str, bytes: u64, total: u64) {
-        if let Some(t) = self
-            .data
+        };
+        let history = self.history.lock().unwrap();
+        history.upsert(&task)?;
+        self.data.lock().unwrap().transfers.push(task);
+        drop(history);
+        self.cancellations
             .lock()
             .unwrap()
-            .transfers
-            .iter_mut()
-            .find(|t| t.id == id)
-        {
-            t.phase = phase.into();
-            t.bytes = bytes;
-            t.total = total;
+            .insert(id.clone(), token.clone());
+        self.emit();
+        Ok((id, token))
+    }
+    pub fn progress(&self, id: &str, phase: &str, bytes: u64, total: u64) {
+        let history = self.history.lock().unwrap();
+        let task = {
+            let mut data = self.data.lock().unwrap();
+            data.transfers
+                .iter_mut()
+                .find(|task| task.id == id)
+                .map(|task| {
+                    task.phase = phase.into();
+                    task.bytes = bytes;
+                    task.total = total;
+                    task.clone()
+                })
+        };
+        if let Some(task) = task {
+            if let Err(error) = history.upsert(&task) {
+                eprintln!("FastTransfer history: {error:#}");
+            }
         }
+        drop(history);
         self.emit();
     }
     pub fn rename_task(&self, id: &str, name: String, total: u64) {
-        if let Some(t) = self
-            .data
-            .lock()
-            .unwrap()
-            .transfers
-            .iter_mut()
-            .find(|t| t.id == id)
-        {
-            t.name = name;
-            t.total = total;
+        let history = self.history.lock().unwrap();
+        let task = {
+            let mut data = self.data.lock().unwrap();
+            data.transfers
+                .iter_mut()
+                .find(|task| task.id == id)
+                .map(|task| {
+                    task.name = name;
+                    task.total = total;
+                    task.clone()
+                })
+        };
+        if let Some(task) = task {
+            if let Err(error) = history.upsert(&task) {
+                eprintln!("FastTransfer history: {error:#}");
+            }
         }
     }
     pub fn finish(&self, id: &str, result: Result<Option<PathBuf>>) {
         let token = self.cancellations.lock().unwrap().remove(id);
         self.decisions.lock().unwrap().remove(id);
-        let mut data = self.data.lock().unwrap();
-        data.requests.retain(|r| r.id != id);
-        if let Some(task) = data.transfers.iter_mut().find(|t| t.id == id) {
-            match result {
-                Ok(path) => {
-                    task.phase = "completed".into();
-                    task.bytes = task.total;
-                    task.saved_path = path.map(|p| p.to_string_lossy().into_owned());
-                }
-                Err(e) => {
-                    task.phase = if token.is_some_and(|t| t.is_cancelled()) {
-                        "cancelled"
-                    } else {
-                        "failed"
+        let history = self.history.lock().unwrap();
+        let task = {
+            let mut data = self.data.lock().unwrap();
+            data.requests.retain(|r| r.id != id);
+            if let Some(task) = data.transfers.iter_mut().find(|t| t.id == id) {
+                match result {
+                    Ok(path) => {
+                        task.phase = "completed".into();
+                        task.bytes = task.total;
+                        task.saved_path = path.map(|p| p.to_string_lossy().into_owned());
                     }
-                    .into();
-                    task.error = Some(format!("{e:#}"));
+                    Err(e) => {
+                        task.phase = if token.is_some_and(|t| t.is_cancelled()) {
+                            "cancelled"
+                        } else {
+                            "failed"
+                        }
+                        .into();
+                        task.error = Some(format!("{e:#}"));
+                    }
                 }
+                Some(task.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(task) = task {
+            if let Err(error) = history.upsert(&task) {
+                eprintln!("FastTransfer history: {error:#}");
             }
         }
-        drop(data);
+        drop(history);
         self.emit();
     }
     pub fn cancel(&self, id: &str) -> Result<()> {
@@ -390,7 +479,7 @@ impl Engine {
             .try_acquire_owned()
             .context("请等待当前发送任务结束")?;
         let items = {
-            let data = self.data.lock().unwrap();
+            let mut data = self.data.lock().unwrap();
             if data
                 .transfers
                 .iter()
@@ -401,6 +490,7 @@ impl Engine {
             if data.queue.is_empty() {
                 bail!("请先添加文件");
             }
+            self.replace_queue_undo(&mut data, None);
             data.queue.clone()
         };
         let (id, token) = self.new_task(
@@ -413,7 +503,7 @@ impl Engine {
             "send",
             &device.transport,
             0,
-        );
+        )?;
         let engine = self.clone();
         let task_id = id.clone();
         tokio::spawn(async move {

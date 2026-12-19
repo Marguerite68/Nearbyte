@@ -183,7 +183,7 @@ async fn receive(engine: Arc<Engine>, stream: BoxStream, transport: &str) -> Res
         "receive",
         transport,
         offer.size,
-    );
+    )?;
     let result = tokio::select! { biased;
         _=cancel.cancelled()=>Err(anyhow::anyhow!("接收已取消")),
         result=async {

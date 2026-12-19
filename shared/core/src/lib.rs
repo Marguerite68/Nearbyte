@@ -1,6 +1,7 @@
 pub mod discovery;
 pub mod engine;
 pub mod files;
+mod history;
 pub mod identity;
 pub mod model;
 pub mod platform;
