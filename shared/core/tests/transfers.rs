@@ -240,6 +240,197 @@ fn packaging_preserves_nested_empty_directories_and_handles_duplicate_roots() {
     assert!(zip.by_name("docs/你好.txt").is_ok());
     assert!(zip.by_name("docs (2)/two.txt").is_ok());
 }
+
+#[test]
+fn zip_roots_are_unique_on_case_insensitive_receivers() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("a/Docs");
+    let second = dir.path().join("b/docs");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(first.join("first.txt"), b"first").unwrap();
+    std::fs::write(second.join("second.txt"), b"second").unwrap();
+    let items = vec![
+        files::queue_item(&first, false).unwrap(),
+        files::queue_item(&second, false).unwrap(),
+    ];
+    let payload = files::prepare(&items, &CancellationToken::new(), |_, _| {}).unwrap();
+    let zip = zip::ZipArchive::new(std::fs::File::open(payload.path).unwrap()).unwrap();
+    let names: Vec<_> = zip.file_names().collect();
+    assert!(names.contains(&"Docs/first.txt"));
+    assert!(names.contains(&"docs (2)/second.txt"));
+}
+
+#[test]
+fn zip_reserved_roots_are_normalized_and_duplicate_file_extensions_are_preserved() {
+    let root = tempfile::tempdir().unwrap();
+    let a = root.path().join("a.txt");
+    let b = root.path().join("b.txt");
+    std::fs::write(&a, b"a").unwrap();
+    std::fs::write(&b, b"b").unwrap();
+    let mut items = vec![
+        files::queue_item(&a, false).unwrap(),
+        files::queue_item(&b, false).unwrap(),
+    ];
+    items[0].name = "CON.txt".into();
+    items[1].name = "con.txt".into();
+    let payload = files::prepare(&items, &CancellationToken::new(), |_, _| {}).unwrap();
+    let zip = zip::ZipArchive::new(std::fs::File::open(&payload.path).unwrap()).unwrap();
+    let names: Vec<_> = zip.file_names().collect();
+    assert!(names.contains(&"_CON.txt"));
+    assert!(names.contains(&"_con (2).txt"));
+}
+
+#[cfg(unix)]
+#[test]
+fn nested_zip_names_are_portable_without_losing_colliding_files() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("folder");
+    std::fs::create_dir_all(folder.join("CON")).unwrap();
+    std::fs::write(folder.join("CON/NUL.txt"), b"reserved").unwrap();
+    std::fs::write(folder.join("a?.txt"), b"first").unwrap();
+    std::fs::write(folder.join("a*.txt"), b"second").unwrap();
+    let payload = files::prepare(
+        &[files::queue_item(&folder, false).unwrap()],
+        &CancellationToken::new(),
+        |_, _| {},
+    )
+    .unwrap();
+    let zip = zip::ZipArchive::new(std::fs::File::open(&payload.path).unwrap()).unwrap();
+    let names: Vec<_> = zip.file_names().collect();
+    assert!(names.contains(&"folder/_CON/_NUL.txt"));
+    assert!(names.contains(&"folder/a_.txt"));
+    assert!(names.contains(&"folder/a_ (2).txt"));
+}
+
+struct StalledWrites {
+    stream: tokio::io::DuplexStream,
+    blocked: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl tokio::io::AsyncRead for StalledWrites {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(context, buffer)
+    }
+}
+
+impl tokio::io::AsyncWrite for StalledWrites {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        if self.blocked.load(std::sync::atomic::Ordering::SeqCst) {
+            return std::task::Poll::Pending;
+        }
+        std::pin::Pin::new(&mut self.stream).poll_write(context, bytes)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if self.blocked.load(std::sync::atomic::Ordering::SeqCst) {
+            return std::task::Poll::Pending;
+        }
+        std::pin::Pin::new(&mut self.stream).poll_flush(context)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(context)
+    }
+}
+
+async fn cancel_receiver_when(stage: &'static str) {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock, Weak,
+    };
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let sender = engine(a.path(), "sender");
+    let owner: Arc<OnceLock<Weak<Engine>>> = Arc::new(OnceLock::new());
+    let callback_owner = owner.clone();
+    let blocked = Arc::new(AtomicBool::new(false));
+    let callback_blocked = blocked.clone();
+    let receiver = Engine::new(
+        &b.path().join("config"),
+        b.path().join("downloads"),
+        "receiver".into(),
+        Arc::new(move |snapshot| {
+            if let Some(task) = snapshot.transfers.iter().find(|task| task.phase == stage) {
+                callback_blocked.store(true, Ordering::SeqCst);
+                callback_owner
+                    .get()
+                    .unwrap()
+                    .upgrade()
+                    .unwrap()
+                    .cancel(&task.id)
+                    .unwrap();
+            }
+        }),
+    )
+    .unwrap();
+    owner.set(Arc::downgrade(&receiver)).unwrap();
+    let (client, server) = tokio::io::duplex(4096);
+    receiver.accept_stream(
+        Box::new(StalledWrites {
+            stream: server,
+            blocked,
+        }),
+        "lan".into(),
+    );
+    let source = a.path().join("data.bin");
+    std::fs::write(&source, vec![7; 256 * 1024]).unwrap();
+    sender.add_paths(vec![source], false).await.unwrap();
+    let device = Device {
+        id: receiver.identity.id.clone(),
+        name: receiver.name(),
+        platform: "Windows".into(),
+        transport: "lan".into(),
+        addresses: vec![],
+        port: 0,
+    };
+    let connector: Connector =
+        Box::new(move || Box::pin(async { Ok(Box::new(client) as BoxStream) }));
+    sender
+        .start_send(device, Some(connector), false)
+        .await
+        .unwrap();
+    until(|| !receiver.snapshot().requests.is_empty()).await;
+    receiver
+        .decide(&receiver.snapshot().requests[0].id, true, false)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while receiver.busy() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("取消不应等待错误回包");
+    assert_eq!(
+        receiver.snapshot().transfers.last().unwrap().phase,
+        "cancelled"
+    );
+    assert_eq!(
+        std::fs::read_dir(b.path().join("downloads"))
+            .unwrap()
+            .count(),
+        0
+    );
+    until(|| !sender.busy()).await;
+}
+
+#[tokio::test]
+async fn cancelling_receiver_does_not_wait_for_a_stalled_error_reply() {
+    cancel_receiver_when("receiving").await;
+    cancel_receiver_when("verifying").await;
+}
 #[test]
 fn single_file_remains_unpacked_and_cancel_stops_preparation() {
     let dir = tempfile::tempdir().unwrap();

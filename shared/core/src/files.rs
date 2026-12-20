@@ -2,7 +2,7 @@ use crate::model::QueueItem;
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -127,6 +127,46 @@ pub fn prepare(
     cancel: &CancellationToken,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<Payload> {
+    prepare_in(items, cancel, &mut progress, &std::env::temp_dir())
+}
+
+fn archive_name(name: &str, directory: bool, used: &mut HashSet<String>) -> String {
+    let base = safe_name(name);
+    let mut result = base.clone();
+    let mut index = 2;
+    let path = Path::new(&base);
+    let stem = if directory {
+        &base
+    } else {
+        path.file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&base)
+    };
+    let extension = if directory {
+        None
+    } else {
+        path.extension().and_then(|name| name.to_str())
+    };
+    // Windows 解压时忽略大小写，规范化后的同名项也必须分开。
+    while !used.insert(result.to_lowercase()) {
+        result = match extension {
+            Some(extension) => format!("{stem} ({index}).{extension}"),
+            None => format!("{stem} ({index})"),
+        };
+        index += 1;
+    }
+    result
+}
+
+fn prepare_in(
+    items: &[QueueItem],
+    cancel: &CancellationToken,
+    progress: &mut impl FnMut(u64, u64),
+    temporary_dir: &Path,
+) -> Result<Payload> {
+    if cancel.is_cancelled() {
+        bail!("已取消");
+    }
     if items.is_empty() {
         bail!("请先添加文件");
     }
@@ -139,7 +179,7 @@ pub fn prepare(
             tempfile::Builder::new()
                 .prefix("fasttransfer-")
                 .suffix(".zip")
-                .tempfile()?,
+                .tempfile_in(temporary_dir)?,
         )
     } else {
         None
@@ -152,18 +192,17 @@ pub fn prepare(
         let options = SimpleFileOptions::default()
             .compression_method(CompressionMethod::Stored)
             .large_file(true);
-        let mut roots = HashSet::new();
+        let mut names_by_parent: HashMap<String, HashSet<String>> = HashMap::new();
         let mut bytes = 0u64;
         let mut buffer = vec![0; CHUNK];
         for item in items {
             let source = Path::new(&item.path);
-            let base = safe_name(&item.name);
-            let mut root = base.clone();
-            let mut suffix = 2;
-            while !roots.insert(root.clone()) {
-                root = format!("{base} ({suffix})");
-                suffix += 1;
-            }
+            let root = archive_name(
+                &item.name,
+                item.is_directory,
+                names_by_parent.entry(String::new()).or_default(),
+            );
+            let mut mapped_paths: HashMap<PathBuf, String> = HashMap::new();
             let entries = WalkDir::new(source)
                 .follow_links(false)
                 .max_depth(if item.is_directory { usize::MAX } else { 0 });
@@ -179,8 +218,16 @@ pub fn prepare(
                 let zip_name = if relative.as_os_str().is_empty() {
                     root.clone()
                 } else {
-                    format!("{root}/{}", relative.to_string_lossy().replace('\\', "/"))
+                    let parent = entry.path().parent().context("打包目录无效")?;
+                    let parent_name = mapped_paths.get(parent).context("打包目录顺序无效")?;
+                    let name = archive_name(
+                        &entry.file_name().to_string_lossy(),
+                        entry.file_type().is_dir(),
+                        names_by_parent.entry(parent_name.clone()).or_default(),
+                    );
+                    format!("{parent_name}/{name}")
                 };
+                mapped_paths.insert(entry.path().to_path_buf(), zip_name.clone());
                 if entry.file_type().is_dir() {
                     zip.add_directory(format!("{zip_name}/"), options)?;
                 } else if entry.file_type().is_file() {
@@ -258,4 +305,76 @@ pub fn persist_received(temp: tempfile::NamedTempFile, dir: &Path, name: &str) -
         }
     }
     bail!("同名文件过多，无法保存")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelling_during_zip_writes_removes_temporary_archive() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("文件夹");
+        let temporary = root.path().join("temporary");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir(&temporary).unwrap();
+        let source = folder.join("large.bin");
+        File::create(&source)
+            .unwrap()
+            .set_len((CHUNK * 4) as u64)
+            .unwrap();
+        let items = vec![queue_item(&folder, false).unwrap()];
+        let cancel = CancellationToken::new();
+        let mut written = 0;
+        let result = prepare_in(
+            &items,
+            &cancel,
+            &mut |bytes, _| {
+                written = bytes;
+                assert_eq!(fs::read_dir(&temporary).unwrap().count(), 1);
+                cancel.cancel();
+            },
+            &temporary,
+        );
+        assert!(result.is_err());
+        assert!(written > 0);
+        assert_eq!(fs::read_dir(&temporary).unwrap().count(), 0);
+        assert_eq!(fs::metadata(source).unwrap().len(), (CHUNK * 4) as u64);
+    }
+
+    #[test]
+    fn missing_source_removes_partial_zip_and_successful_payload_releases_it() {
+        let root = tempfile::tempdir().unwrap();
+        let temporary = root.path().join("temporary");
+        fs::create_dir(&temporary).unwrap();
+        let first = root.path().join("first.txt");
+        let second = root.path().join("second.txt");
+        fs::write(&first, b"first").unwrap();
+        fs::write(&second, b"second").unwrap();
+        let items = vec![
+            queue_item(&first, false).unwrap(),
+            queue_item(&second, false).unwrap(),
+        ];
+        fs::remove_file(&second).unwrap();
+        assert!(prepare_in(
+            &items,
+            &CancellationToken::new(),
+            &mut |_, _| {},
+            &temporary
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(&temporary).unwrap().count(), 0);
+        fs::write(&second, b"second").unwrap();
+        let payload = prepare_in(
+            &items,
+            &CancellationToken::new(),
+            &mut |_, _| {},
+            &temporary,
+        )
+        .unwrap();
+        assert!(payload.path.exists());
+        drop(payload);
+        assert_eq!(fs::read_dir(&temporary).unwrap().count(), 0);
+        assert_eq!(fs::read(first).unwrap(), b"first");
+    }
 }

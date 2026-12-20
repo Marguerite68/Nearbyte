@@ -211,3 +211,122 @@ async fn settings_and_trust_survive_restart_then_revocation_requires_approval() 
     let receiver = create_engine(&config, b.path().join("downloads"), Arc::new(|_| {})).unwrap();
     assert!(receiver.snapshot().settings.trusted_devices.is_empty());
 }
+
+#[tokio::test]
+async fn mixed_queue_is_received_as_one_zip_and_duplicate_names_never_overwrite() {
+    use std::io::Read;
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let sender = create_engine(a.path(), a.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let receiver = create_engine(b.path(), b.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let folder = a.path().join("文档");
+    std::fs::create_dir_all(folder.join("空目录")).unwrap();
+    std::fs::write(folder.join("你好.txt"), b"nested").unwrap();
+    let single = a.path().join("single.txt");
+    std::fs::write(&single, b"standalone").unwrap();
+    sender.add_paths(vec![folder, single], false).await.unwrap();
+    let (device, task) = listener(receiver.clone()).await;
+    sender.start_send(device, None, false).await.unwrap();
+    until(|| !receiver.snapshot().requests.is_empty()).await;
+    let request = receiver.snapshot().requests[0].clone();
+    assert!(request.name.ends_with(".zip"));
+    let downloads = b.path().join("downloads/FastTransfer");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join(&request.name), b"existing").unwrap();
+    receiver.decide(&request.id, true, false).unwrap();
+    until(|| !sender.busy() && !receiver.busy()).await;
+    assert_eq!(
+        sender.snapshot().transfers.last().unwrap().phase,
+        "completed"
+    );
+    let saved = receiver
+        .snapshot()
+        .transfers
+        .last()
+        .unwrap()
+        .saved_path
+        .clone()
+        .unwrap();
+    assert!(saved.ends_with(" (1).zip"));
+    assert_eq!(
+        std::fs::read(downloads.join(request.name)).unwrap(),
+        b"existing"
+    );
+    assert_eq!(std::fs::read_dir(&downloads).unwrap().count(), 2);
+    assert!(!downloads.join("文档").exists());
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(saved).unwrap()).unwrap();
+    assert!(zip.by_name("文档/空目录/").unwrap().is_dir());
+    for (name, expected) in [("文档/你好.txt", "nested"), ("single.txt", "standalone")] {
+        let mut content = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut content)
+            .unwrap();
+        assert_eq!(content, expected);
+    }
+    task.abort();
+    let _ = task.await;
+}
+
+#[tokio::test]
+async fn corrupted_or_interrupted_payloads_leave_no_received_files() {
+    use fasttransfer_core::{files, protocol};
+    use tokio_util::sync::CancellationToken;
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let sender = create_engine(a.path(), a.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let receiver = create_engine(b.path(), b.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let source = a.path().join("file.bin");
+    std::fs::write(&source, vec![0x5a; 256 * 1024]).unwrap();
+    let item = files::queue_item(&source, false).unwrap();
+    let (device, task) = listener(receiver.clone()).await;
+    for corrupted in [true, false] {
+        let mut payload = files::prepare(
+            std::slice::from_ref(&item),
+            &CancellationToken::new(),
+            |_, _| {},
+        )
+        .unwrap();
+        // 人工损坏测试元数据，分别走校验失败和传输未满即断开的真实路径。
+        if corrupted {
+            payload.hash = "0".repeat(64);
+        } else {
+            payload.size += 1;
+        }
+        let (id, _) = sender
+            .new_task(
+                payload.name.clone(),
+                receiver.name(),
+                "send",
+                "lan",
+                payload.size,
+            )
+            .unwrap();
+        let sending = sender.clone();
+        let target = device.clone();
+        let pending = tokio::spawn(async move {
+            let result = protocol::send(sending.clone(), &id, &target, payload, None).await;
+            sending.finish(&id, result.map(|_| None));
+        });
+        until(|| !receiver.snapshot().requests.is_empty()).await;
+        receiver
+            .decide(&receiver.snapshot().requests[0].id, true, false)
+            .unwrap();
+        pending.await.unwrap();
+        until(|| !receiver.busy()).await;
+        assert_eq!(sender.snapshot().transfers.last().unwrap().phase, "failed");
+        let result = receiver.snapshot().transfers.last().unwrap().clone();
+        assert_eq!(result.phase, "failed");
+        if corrupted {
+            assert!(result.error.unwrap().contains("校验失败"));
+        }
+        assert_eq!(
+            std::fs::read_dir(b.path().join("downloads/FastTransfer"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+    task.abort();
+    let _ = task.await;
+}

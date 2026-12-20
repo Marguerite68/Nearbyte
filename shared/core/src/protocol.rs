@@ -184,7 +184,7 @@ async fn receive(engine: Arc<Engine>, stream: BoxStream, transport: &str) -> Res
         transport,
         offer.size,
     )?;
-    let result = tokio::select! { biased;
+    let received = tokio::select! { biased;
         _=cancel.cancelled()=>Err(anyhow::anyhow!("接收已取消")),
         result=async {
             let request=ReceiveRequest{id:id.clone(),device_id:peer_id,device_name:proof.name,name:offer.name.clone(),size:offer.size,transport:transport.into()};
@@ -207,23 +207,57 @@ async fn receive(engine: Arc<Engine>, stream: BoxStream, transport: &str) -> Res
             engine.progress(&id,"verifying",done,offer.size);
             output.sync_all().await?;drop(output);
             if hex::encode(hash.finalize())!=offer.sha256 {bail!("文件校验失败，未完成文件已清理");}
-            let name=offer.name.clone();
-            let saved=tokio::task::spawn_blocking(move || files::persist_received(temp,&dir,&name)).await??;
-            // Commit before ACK. If the final acknowledgement is lost, the receiver
-            // keeps the complete file while the sender reports uncertain delivery.
-            let _=write_frame(&mut stream,&Reply{accepted:true,error:None}).await;
-            Ok(Some(saved))
+            Ok((temp,dir,offer.name.clone()))
         }=>result
     };
+    let result = match received {
+        Ok((temp, dir, name)) => {
+            let commit_cancel = cancel.clone();
+            // 提交不放在可被丢弃的 select 分支中，避免已保存却显示取消。
+            let committed = tokio::task::spawn_blocking(move || {
+                if commit_cancel.is_cancelled() {
+                    bail!("接收已取消");
+                }
+                files::persist_received(temp, &dir, &name)
+            })
+            .await;
+            match committed {
+                Ok(Ok(saved)) => {
+                    // 文件已提交，ACK 丢失时保留完整文件供双方核对。
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        write_frame(
+                            &mut stream,
+                            &Reply {
+                                accepted: true,
+                                error: None,
+                            },
+                        ),
+                    )
+                    .await;
+                    Ok(Some(saved))
+                }
+                Ok(Err(error)) => Err(error),
+                Err(error) => Err(error.into()),
+            }
+        }
+        Err(error) => Err(error),
+    };
     if let Err(ref e) = result {
-        let _ = write_frame(
-            &mut stream,
-            &Reply {
-                accepted: false,
-                error: Some(format!("{e:#}")),
-            },
-        )
-        .await;
+        // 取消时直接释放连接；失败回包限时，避免阻塞任务结束和退出清理。
+        if !cancel.is_cancelled() {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(2),
+                write_frame(
+                    &mut stream,
+                    &Reply {
+                        accepted: false,
+                        error: Some(format!("{e:#}")),
+                    },
+                ),
+            )
+            .await;
+        }
     }
     engine.finish(&id, result);
     Ok(())
