@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod application;
+mod clipboard;
 mod commands;
 #[cfg(test)]
 mod lan_tests;
@@ -23,6 +24,8 @@ fn main() {
             commands::snapshot,
             commands::desktop_capabilities,
             commands::choose_items,
+            commands::add_paths,
+            commands::paste,
             commands::refresh,
             commands::send,
             commands::decide,

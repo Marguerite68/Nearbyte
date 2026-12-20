@@ -41,6 +41,74 @@ fn channel(receiver: &Arc<Engine>, expected: &str) -> (Device, Connector) {
         Box::new(move || Box::pin(async move { Ok(Box::new(client) as BoxStream) }));
     (device, connector)
 }
+
+#[tokio::test]
+async fn imported_batch_is_atomic_and_never_starts_a_transfer() {
+    let root = tempfile::tempdir().unwrap();
+    let app = engine(root.path(), "PC");
+    let file = root.path().join("有效文件.txt");
+    std::fs::write(&file, b"test").unwrap();
+    assert!(app
+        .add_paths(vec![file.clone(), root.path().join("missing")], false)
+        .await
+        .is_err());
+    assert!(app.snapshot().queue.is_empty());
+    app.add_paths(vec![file.clone(), file], false)
+        .await
+        .unwrap();
+    assert_eq!(app.snapshot().queue.len(), 1);
+    assert!(app.snapshot().transfers.is_empty());
+}
+
+#[tokio::test]
+async fn repeated_paste_at_queue_limit_is_a_noop_and_overflow_is_atomic() {
+    let root = tempfile::tempdir().unwrap();
+    let app = engine(root.path(), "PC");
+    let mut paths = Vec::new();
+    for index in 0..256 {
+        let path = root.path().join(format!("{index}.txt"));
+        std::fs::write(&path, b"test").unwrap();
+        paths.push(path);
+    }
+    app.add_paths(paths.clone(), false).await.unwrap();
+    let ids: Vec<_> = app
+        .snapshot()
+        .queue
+        .iter()
+        .map(|item| item.id.clone())
+        .collect();
+    app.add_paths(paths.clone(), false).await.unwrap();
+    let extra = root.path().join("extra.txt");
+    std::fs::write(&extra, b"extra").unwrap();
+    assert!(app
+        .add_paths(vec![paths[0].clone(), extra], false)
+        .await
+        .is_err());
+    assert_eq!(
+        app.snapshot()
+            .queue
+            .iter()
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+}
+
+#[tokio::test]
+async fn file_import_cannot_change_queue_during_active_tasks() {
+    let root = tempfile::tempdir().unwrap();
+    let app = engine(root.path(), "PC");
+    let file = root.path().join("file.txt");
+    std::fs::write(&file, b"test").unwrap();
+    let (id, _) = app
+        .new_task("task".into(), "peer".into(), "receive", "lan", 1)
+        .unwrap();
+    assert!(app.add_paths(vec![file.clone()], false).await.is_err());
+    assert!(app.snapshot().queue.is_empty());
+    app.finish(&id, Ok(None));
+    app.add_paths(vec![file], false).await.unwrap();
+    assert_eq!(app.snapshot().queue.len(), 1);
+}
 #[tokio::test]
 async fn queue_undo_restores_order_ids_and_clipboard_files() {
     let dir = tempfile::tempdir().unwrap();

@@ -36,6 +36,7 @@ fn desktop_capabilities() -> Vec<&'static str> {
         "transfer",
         "fileDrop",
         "clipboard",
+        "clipboardImage",
         "background",
         "settings",
         "bluetooth",

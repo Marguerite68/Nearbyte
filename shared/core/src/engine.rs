@@ -110,6 +110,9 @@ impl Engine {
         self.emit();
     }
     pub async fn add_paths(self: &Arc<Self>, paths: Vec<PathBuf>, temporary: bool) -> Result<()> {
+        if self.busy() {
+            bail!("任务进行中，请完成或取消后修改列表");
+        }
         if paths.len() > 256 {
             bail!("一次最多添加 256 个项目");
         }
@@ -121,17 +124,22 @@ impl Engine {
         })
         .await??;
         let mut data = self.data.lock().unwrap();
-        if data.queue.len() + entries.len() > 256 {
-            bail!("待发送列表最多包含 256 个项目");
+        if data.transfers.iter().any(Transfer::active) {
+            bail!("任务进行中，请完成或取消后修改列表");
         }
-        let mut changed = false;
+        let mut additions: Vec<QueueItem> = Vec::new();
         for item in entries {
-            if !data.queue.iter().any(|i| i.path == item.path) {
-                data.queue.push(item);
-                changed = true;
+            let already_queued = data.queue.iter().any(|queued| queued.path == item.path);
+            let already_added = additions.iter().any(|added| added.path == item.path);
+            if !already_queued && !already_added {
+                additions.push(item);
             }
         }
-        if changed {
+        if data.queue.len() + additions.len() > 256 {
+            bail!("待发送列表最多包含 256 个项目");
+        }
+        if !additions.is_empty() {
+            data.queue.extend(additions);
             self.replace_queue_undo(&mut data, None);
         }
         drop(data);

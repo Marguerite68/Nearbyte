@@ -15,7 +15,25 @@ pub fn snapshot(engine: tauri::State<Arc<Engine>>) -> Snapshot {
 
 #[tauri::command]
 pub fn desktop_capabilities() -> Vec<&'static str> {
-    vec!["transfer", "reveal", "settings"]
+    vec!["transfer", "reveal", "settings", "fileDrop", "clipboard"]
+}
+
+#[tauri::command]
+pub async fn add_paths(engine: tauri::State<'_, Arc<Engine>>, paths: Vec<String>) -> CmdResult<()> {
+    let paths = paths.into_iter().map(PathBuf::from).collect();
+    engine.add_paths(paths, false).await.map_err(error)
+}
+
+#[tauri::command]
+pub async fn paste(engine: tauri::State<'_, Arc<Engine>>) -> CmdResult<()> {
+    if engine.busy() {
+        return Err("任务进行中，请完成或取消后修改列表".into());
+    }
+    let paths = tokio::task::spawn_blocking(crate::clipboard::read_paths)
+        .await
+        .map_err(error)?
+        .map_err(error)?;
+    engine.add_paths(paths, false).await.map_err(error)
 }
 
 #[tauri::command]

@@ -41,6 +41,7 @@ export default function App() {
   const [capabilities,setCapabilities]=useState<DesktopCapability[]>([]);
   const canTransfer = capabilities.includes('transfer');
   const canPaste = capabilities.includes('clipboard');
+  const pasteLabel = capabilities.includes('clipboardImage') ? '粘贴文件或图片' : '粘贴文件或文件夹';
   const canBackground = capabilities.includes('background');
   const canConfigure = capabilities.includes('settings');
   const canBluetooth = capabilities.includes('bluetooth');
@@ -201,7 +202,7 @@ export default function App() {
   const commands=[
     {id:'files',label:'添加文件',keys:shortcut('⌘O'),icon:Plus,disabled:!canTransfer||action,run:()=>void call('choose_items',{folders:false})},
     {id:'folders',label:'添加文件夹',keys:shortcut('⇧⌘O'),icon:Folder,disabled:!canTransfer||action,run:()=>void call('choose_items',{folders:true})},
-    {id:'paste',label:'粘贴文件或图片',keys:shortcut('⌘V'),icon:Clipboard,disabled:!canPaste,run:()=>void call('paste')},
+    {id:'paste',label:pasteLabel,keys:shortcut('⌘V'),icon:Clipboard,disabled:!canPaste,run:()=>void call('paste')},
     {id:'send',label:target?`发送到 ${target.name}`:'发送文件',keys:shortcut('⌘↵'),icon:ArrowUpRight,disabled:!canTransfer||!target||!queue.length||sending||action||queueBusy,run:submit},
     {id:'devices',label:'选择接收设备',keys:'',icon:Laptop,disabled:!ready||!canTransfer,run:()=>setDevicesOpen(true)},
     {id:'undo',label:'撤销上次队列移除',keys:shortcut('⌘Z'),icon:Undo2,disabled:!state.canUndoQueue||queueLocked,run:()=>void undoQueue()},
