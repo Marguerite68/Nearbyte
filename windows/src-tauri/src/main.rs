@@ -32,6 +32,9 @@ fn main() {
             commands::undo_queue,
             commands::clear_history,
             commands::reveal,
+            commands::save_settings,
+            commands::choose_download_dir,
+            commands::revoke_trust,
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;

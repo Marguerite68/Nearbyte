@@ -15,7 +15,7 @@ pub fn snapshot(engine: tauri::State<Arc<Engine>>) -> Snapshot {
 
 #[tauri::command]
 pub fn desktop_capabilities() -> Vec<&'static str> {
-    vec!["transfer", "reveal"]
+    vec!["transfer", "reveal", "settings"]
 }
 
 #[tauri::command]
@@ -66,10 +66,38 @@ pub fn decide(
     accept: bool,
     trust: bool,
 ) -> CmdResult<()> {
-    if trust {
-        return Err("当前 Windows 版本尚未启用设备信任设置".into());
-    }
-    engine.decide(&id, accept, false).map_err(error)
+    engine.decide(&id, accept, trust).map_err(error)
+}
+
+#[tauri::command]
+pub fn save_settings(
+    engine: tauri::State<Arc<Engine>>,
+    name: String,
+    dir: String,
+) -> CmdResult<()> {
+    engine.save_settings(name, dir).map_err(error)
+}
+
+#[tauri::command]
+pub fn revoke_trust(engine: tauri::State<Arc<Engine>>, id: String) -> CmdResult<()> {
+    engine.revoke_trust(&id).map_err(error)
+}
+
+#[tauri::command]
+pub async fn choose_download_dir(app: tauri::AppHandle) -> CmdResult<Option<String>> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = sender.send(path);
+    });
+    receiver
+        .await
+        .map_err(error)?
+        .map(|path| {
+            path.into_path()
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(error)
+        })
+        .transpose()
 }
 
 #[tauri::command]

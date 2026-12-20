@@ -25,6 +25,7 @@ pub fn check_name(name: &str) -> Result<()> {
         || name.len() > 240
         || name == "."
         || name == ".."
+        || reserved_windows_name(name)
         || name
             .chars()
             .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
@@ -33,6 +34,29 @@ pub fn check_name(name: &str) -> Result<()> {
         bail!("文件名不符合跨平台规则");
     }
     Ok(())
+}
+
+fn reserved_windows_name(name: &str) -> bool {
+    // 设备名即使带扩展名也被 Windows 保留。
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let suffix = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    matches!(
+        suffix,
+        Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+    )
 }
 pub fn safe_name(name: &str) -> String {
     let mut result: String = name
@@ -49,6 +73,9 @@ pub fn safe_name(name: &str) -> String {
         result.pop();
     }
     result = result.trim_end_matches(['.', ' ']).to_string();
+    if reserved_windows_name(&result) {
+        result.insert(0, '_');
+    }
     if result.is_empty() || result == "." || result == ".." {
         "未命名文件".into()
     } else {

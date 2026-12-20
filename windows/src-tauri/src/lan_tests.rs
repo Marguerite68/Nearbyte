@@ -136,3 +136,78 @@ async fn mdns_discovers_both_windows_instances() {
         .iter()
         .all(|device| device.platform == "Windows" && device.transport == "lan"));
 }
+
+#[tokio::test]
+async fn settings_and_trust_survive_restart_then_revocation_requires_approval() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let sender = create_engine(a.path(), a.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let config = b.path().join("config");
+    let receiver = create_engine(&config, b.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    let identity = receiver.identity.id.clone();
+    let custom_dir = b.path().join("自定义 接收");
+    receiver
+        .save_settings(" 新设备 ".into(), custom_dir.to_string_lossy().into_owned())
+        .unwrap();
+    assert!(receiver
+        .save_settings("".into(), custom_dir.to_string_lossy().into_owned())
+        .is_err());
+    assert!(receiver
+        .save_settings("无效修改".into(), "relative".into())
+        .is_err());
+    let source = a.path().join("sample.txt");
+    std::fs::write(&source, b"slice03").unwrap();
+    sender.add_paths(vec![source], false).await.unwrap();
+    let (device, task) = listener(receiver.clone()).await;
+    sender.start_send(device, None, false).await.unwrap();
+    until(|| !receiver.snapshot().requests.is_empty()).await;
+    receiver
+        .decide(&receiver.snapshot().requests[0].id, true, true)
+        .unwrap();
+    until(|| !sender.busy() && !receiver.busy()).await;
+    assert_eq!(
+        std::fs::read(custom_dir.join("sample.txt")).unwrap(),
+        b"slice03"
+    );
+    task.abort();
+    let _ = task.await;
+    drop(receiver);
+
+    let receiver =
+        create_engine(&config, b.path().join("other-default"), Arc::new(|_| {})).unwrap();
+    assert_eq!(receiver.identity.id, identity);
+    assert_eq!(receiver.name(), "新设备");
+    assert_eq!(
+        receiver.snapshot().settings.download_dir,
+        custom_dir.to_string_lossy()
+    );
+    assert_eq!(
+        receiver.snapshot().settings.trusted_devices[0].id,
+        sender.identity.id
+    );
+    let (device, task) = listener(receiver.clone()).await;
+    sender
+        .start_send(device.clone(), None, false)
+        .await
+        .unwrap();
+    until(|| !sender.busy() && !receiver.busy()).await;
+    assert!(receiver.snapshot().requests.is_empty());
+    assert_eq!(
+        sender.snapshot().transfers.last().unwrap().phase,
+        "completed"
+    );
+    assert!(custom_dir.join("sample (1).txt").exists());
+
+    receiver.revoke_trust(&sender.identity.id).unwrap();
+    sender.start_send(device, None, false).await.unwrap();
+    until(|| !receiver.snapshot().requests.is_empty()).await;
+    receiver
+        .decide(&receiver.snapshot().requests[0].id, false, false)
+        .unwrap();
+    until(|| !sender.busy() && !receiver.busy()).await;
+    task.abort();
+    let _ = task.await;
+    drop(receiver);
+    let receiver = create_engine(&config, b.path().join("downloads"), Arc::new(|_| {})).unwrap();
+    assert!(receiver.snapshot().settings.trusted_devices.is_empty());
+}

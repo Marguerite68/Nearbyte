@@ -272,6 +272,38 @@ fn receive_names_cannot_escape_directory_and_never_overwrite() {
     assert_eq!(path.file_name().unwrap(), "file (1).txt");
     assert_eq!(std::fs::read(dir.path().join("file.txt")).unwrap(), b"old");
 }
+
+#[test]
+fn windows_device_names_are_rejected_and_outgoing_names_are_portable() {
+    for name in [
+        "CON",
+        "con.txt",
+        "NUL .txt",
+        "PRN.zip",
+        "AUX",
+        "COM1.png",
+        "LPT9",
+        "COM¹.bin",
+        "LPT².txt",
+        "CONIN$",
+        "CONOUT$.txt",
+    ] {
+        assert!(files::check_name(name).is_err(), "{name}");
+        let sanitized = files::safe_name(name);
+        assert!(files::check_name(&sanitized).is_ok(), "{sanitized}");
+        assert_ne!(sanitized, name);
+    }
+    for name in [
+        "COM10.txt",
+        "LPT0",
+        "CONsole.txt",
+        "正常文件.txt",
+        "空 格.bin",
+    ] {
+        assert!(files::check_name(name).is_ok(), "{name}");
+        assert_eq!(files::safe_name(name), name);
+    }
+}
 #[cfg(unix)]
 #[test]
 fn directory_symlinks_are_rejected() {

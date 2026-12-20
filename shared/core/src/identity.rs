@@ -28,6 +28,8 @@ pub fn atomic_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let parent = path.parent().context("保存路径无效")?;
     fs::create_dir_all(parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(windows)]
+    crate::private_files::restrict_to_current_user(temp.path(), false)?;
     use std::io::Write;
     temp.write_all(&serde_json::to_vec_pretty(value)?)?;
     temp.as_file().sync_all()?;
@@ -44,12 +46,18 @@ pub fn atomic_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 impl Identity {
     pub fn load(dir: &Path) -> Result<Arc<Self>> {
         fs::create_dir_all(dir)?;
+        #[cfg(windows)]
+        crate::private_files::restrict_to_current_user(dir, true)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
         }
         let path = dir.join("identity.json");
+        #[cfg(windows)]
+        if path.exists() {
+            crate::private_files::restrict_to_current_user(&path, false)?;
+        }
         let stored: StoredIdentity = if path.exists() {
             serde_json::from_slice(&fs::read(&path)?)
                 .context("设备身份文件损坏，请先备份后再移除 identity.json")?
