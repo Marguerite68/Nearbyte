@@ -29,7 +29,7 @@ npm run win:package -- -- --locked --offline
 
 这里 `--offline` 约束 Cargo 使用本地缓存；首次生成安装包仍需联网获取 NSIS 工具。打包工具缓存于项目 `target/.tauri/`，不安装到系统。单独的 `tauri.bundle.conf.json` 启用 NSIS，不改变日常开发与便携构建。
 
-脚本先按当前 Windows 工具链目标生成依赖声明，再构建并将安装包、完整便携 ZIP、便携 `FastTransfer.exe`、许可证声明和 `SHA256SUMS.txt` 复制到 `windows/artifacts/`。便携 ZIP 使用 Windows 自带的 `tar.exe` 生成，包含 EXE、所需的 `WebView2Loader.dll`、说明与声明；不要只复制 EXE。可通过 `--target x86_64-pc-windows-msvc` 指定目标；需要提前安装该 Rust target 和对应编译工具。生成的声明暂存于 `windows/generated-legal/`，不覆盖 Mac 的声明，也不为 Windows 打包下载其他平台的 Cargo 依赖。
+脚本先按当前 Windows 工具链目标生成依赖声明，再构建并将安装包、完整便携 ZIP、便携 `Nearbyte.exe`、许可证声明和 `SHA256SUMS.txt` 复制到 `windows/artifacts/`。便携 ZIP 使用 Windows 自带的 `tar.exe` 生成，包含 EXE、所需的 `WebView2Loader.dll`、说明与声明；不要只复制 EXE。可通过 `--target x86_64-pc-windows-msvc` 指定目标；需要提前安装该 Rust target 和对应编译工具。生成的声明暂存于 `windows/generated-legal/`，不覆盖 Mac 的声明，也不为 Windows 打包下载其他平台的 Cargo 依赖。
 
 安装包提供简体中文与英文，按当前用户安装，创建快捷方式和卸载入口，不要求程序以管理员身份运行。若未安装 WebView2，安装器会联网下载 Microsoft 引导程序；已安装时复用系统运行时，行为参照 [Tauri Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。当前未配置代码签名，不能视为已完成正式发布签名的版本。
 

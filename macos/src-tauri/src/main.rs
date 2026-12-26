@@ -287,7 +287,7 @@ fn quit(app: tauri::AppHandle) {
         let cloned = app.clone();
         app.dialog()
             .message("打包或传输正在进行。退出将中断任务，未完成的接收文件会被清理。")
-            .title("退出 FastTransfer？")
+            .title("退出 Nearbyte？")
             .buttons(MessageDialogButtons::OkCancelCustom(
                 "退出并中断".into(),
                 "继续传输".into(),
@@ -384,21 +384,22 @@ fn main() {
             let show_item = tauri::menu::MenuItem::with_id(
                 app,
                 "show",
-                "打开 FastTransfer",
+                "打开 Nearbyte",
                 true,
                 None::<&str>,
             )?;
             let quit_item = tauri::menu::MenuItem::with_id(
                 app,
                 "quit",
-                "退出 FastTransfer",
+                "退出 Nearbyte",
                 true,
                 None::<&str>,
             )?;
             let menu = tauri::menu::Menu::with_items(app, &[&show_item, &quit_item])?;
             tauri::tray::TrayIconBuilder::with_id("fasttransfer")
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("FastTransfer · 继续接收")
+                .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?)
+                .icon_as_template(true)
+                .tooltip("Nearbyte · 继续接收")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show(app),

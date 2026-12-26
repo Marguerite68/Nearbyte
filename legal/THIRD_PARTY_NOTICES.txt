@@ -1,7 +1,7 @@
 FastTransfer — third-party software notices
 
 Includes runtime and build dependencies from the locked npm and Cargo dependency graphs.
-Some platform-specific or build-only dependencies are not distributed in the macOS binary.
+Some platform-specific or build-only dependencies are not distributed in every binary.
 
 @adobe/react-spectrum@3.47.5: Apache-2.0
 @adobe/react-spectrum-ui@1.2.1: Apache-2.0

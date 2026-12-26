@@ -13,22 +13,22 @@ const result = spawnSync(resolve(root,'node_modules/.bin/tauri'), build?[...args
 if (result.error) console.error(result.error.message);
 if(build&&result.status===0){
   const targetIndex=args.indexOf('--target');const target=targetIndex>=0?args[targetIndex+1]:'';
-  const app=resolve(root,'target',target,'release/bundle/macos/FastTransfer.app');
+  const app=resolve(root,'target',target,'release/bundle/macos/Nearbyte.app');
   const output=resolve(root,'macos/artifacts');mkdirSync(output,{recursive:true});
   const stage=mkdtempSync(resolve(tmpdir(),'fasttransfer-dmg-'));
   const run=(cmd,args)=>{const p=spawnSync(cmd,args,{stdio:'inherit'});if(p.status!==0)throw new Error(`${cmd} failed (${p.status})`);};
   try{
-    const appOutput=resolve(output,'FastTransfer.app');
+    const appOutput=resolve(output,'Nearbyte.app');
     // ditto merges into existing bundles, leaving the outer .app directory's
     // old modification time in place. Finder and Dock use that date when
     // refreshing cached bundle icons, so replace the bundle as a whole.
     rmSync(appOutput,{recursive:true,force:true});
     run('/usr/bin/ditto',[app,appOutput]);
-    run('/usr/bin/ditto',[app,resolve(stage,'FastTransfer.app')]);
+    run('/usr/bin/ditto',[app,resolve(stage,'Nearbyte.app')]);
     symlinkSync('/Applications',resolve(stage,'Applications'));
-    run('/usr/bin/hdiutil',['create','-volname','FastTransfer','-srcfolder',stage,'-ov','-format','UDZO',resolve(output,'FastTransfer.dmg')]);
-    run('/usr/bin/codesign',['--verify','--deep','--strict',resolve(output,'FastTransfer.app')]);
-    console.log(`\nReady: ${output}/FastTransfer.dmg`);
+    run('/usr/bin/hdiutil',['create','-volname','Nearbyte','-srcfolder',stage,'-ov','-format','UDZO',resolve(output,'Nearbyte.dmg')]);
+    run('/usr/bin/codesign',['--verify','--deep','--strict',resolve(output,'Nearbyte.app')]);
+    console.log(`\nReady: ${output}/Nearbyte.dmg`);
   }catch(e){console.error(e.message);process.exitCode=1;}finally{rmSync(stage,{recursive:true,force:true});}
   process.exit(process.exitCode??0);
 }

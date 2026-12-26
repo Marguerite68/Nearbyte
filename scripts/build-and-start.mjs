@@ -17,14 +17,14 @@ function running() {
     : spawnSync('tasklist.exe', ['/FO', 'CSV', '/NH'], {encoding: 'utf8'});
   if (result.error) throw result.error;
   if (mac && result.status === 1) return false;
-  if (result.status !== 0) throw new Error('无法检查 FastTransfer 运行状态');
-  return mac || /^"(?:fasttransfer-windows|FastTransfer)\.exe"/im.test(result.stdout);
+  if (result.status !== 0) throw new Error('无法检查 Nearbyte 运行状态');
+  return mac || /^"(?:fasttransfer-windows|Nearbyte|FastTransfer)\.exe"/im.test(result.stdout);
 }
 
 // A second instance only activates the old window. Windows also locks the EXE.
 async function waitForExit() {
   if (!running()) return;
-  console.log('请在传输完成后从应用菜单或托盘退出 FastTransfer，退出后会自动继续。按 Ctrl+C 取消。');
+  console.log('请在传输完成后从应用菜单或托盘退出 Nearbyte，退出后会自动继续。按 Ctrl+C 取消。');
   do { await delay(1000); } while (running());
 }
 
@@ -38,7 +38,7 @@ await waitForExit();
 run(process.execPath, [process.env.npm_execpath, 'run', mac ? 'mac:build' : 'win:build']);
 await waitForExit();
 if (mac) {
-  run('/usr/bin/open', [resolve(root, 'macos/artifacts/FastTransfer.app')]);
+  run('/usr/bin/open', [resolve(root, 'macos/artifacts/Nearbyte.app')]);
 } else {
   const exe = resolve(root, 'target/release/fasttransfer-windows.exe');
   const app = spawn(exe, [], {cwd: root, detached: true, stdio: 'ignore'});

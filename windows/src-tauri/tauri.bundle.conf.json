@@ -3,7 +3,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "FastTransfer",
+    "publisher": "Nearbyte",
     "shortDescription": "局域网与经典蓝牙文件传输",
     "useLocalToolsDir": true,
     "resources": {
@@ -22,7 +22,7 @@
         "displayLanguageSelector": true,
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
-        "startMenuFolder": "FastTransfer",
+        "startMenuFolder": "Nearbyte",
         "compression": "lzma"
       }
     }

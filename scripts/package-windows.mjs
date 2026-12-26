@@ -62,8 +62,8 @@ for (const name of installers) {
   copyFileSync(resolve(bundle, name), resolve(artifacts, name));
   outputs.push(name);
 }
-copyFileSync(resolve(build, 'fasttransfer-windows.exe'), resolve(artifacts, 'FastTransfer.exe'));
-outputs.push('FastTransfer.exe');
+copyFileSync(resolve(build, 'fasttransfer-windows.exe'), resolve(artifacts, 'Nearbyte.exe'));
+outputs.push('Nearbyte.exe');
 const loader = resolve(build, 'WebView2Loader.dll');
 if (existsSync(loader)) {
   copyFileSync(loader, resolve(artifacts, 'WebView2Loader.dll'));
@@ -74,9 +74,9 @@ for (const name of ['THIRD_PARTY_NOTICES.txt', 'LICENSE_INDEX.json']) {
   outputs.push(name);
 }
 
-const readme = `FastTransfer ${config.version} — Windows\n\n` +
+const readme = `Nearbyte ${config.version} — Windows\n\n` +
   '安装版：双击同版本的 -setup.exe，按当前用户安装。\n' +
-  '便携版：解压整个 -portable.zip，再运行 FastTransfer.exe，保留同目录附带文件。\n' +
+  '便携版：解压整个 -portable.zip，再运行 Nearbyte.exe，保留同目录附带文件。\n' +
   '需要系统 WebView2 运行时；安装版在缺少运行时时会联网安装。\n' +
   '添加文件、文件夹或粘贴图片后，选择设备并点击发送。\n' +
   '默认关闭即退出；系统托盘后台接收可在设置中开启。\n' +

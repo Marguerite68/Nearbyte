@@ -1,4 +1,4 @@
-# FastTransfer
+# Nearbyte
 
 根据 [需求与技术共识](需求与技术共识.md) 实现的桌面程序。macOS 版本支持 macOS 13 及以上；Windows 版本已接入局域网设备发现和双向文件传输。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用共享 Rust 核心。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
 
@@ -10,26 +10,26 @@ Windows 当前功能、各切片验证范围和启动步骤见 [Windows 开发�
 
 | 系统 | 命令 | 启动文件 |
 | --- | --- | --- |
-| macOS | `npm run mac:start` | `macos/artifacts/FastTransfer.app` |
+| macOS | `npm run mac:start` | `macos/artifacts/Nearbyte.app` |
 | Windows | `npm run win:start` | `target/release/fasttransfer-windows.exe` |
 
 ## Windows 使用与打包
 
-在 Windows 开发环境运行 `npm run win:package`，产物位于 `windows/artifacts/`。双击 `FastTransfer_<版本>_x64-setup.exe` 按当前用户安装，或完整解压同版本的 `-portable.zip` 后运行 `FastTransfer.exe`，保留附带文件。安装包支持简体中文和英文，提供快捷方式与卸载入口；首次缺少 WebView2 时需要联网安装 Microsoft 运行时。当前安装包未配置代码签名。
+在 Windows 开发环境运行 `npm run win:package`，产物位于 `windows/artifacts/`。双击 `Nearbyte_<版本>_x64-setup.exe` 按当前用户安装，或完整解压同版本的 `-portable.zip` 后运行 `Nearbyte.exe`，保留附带文件。安装包支持简体中文和英文，提供快捷方式与卸载入口；首次缺少 WebView2 时需要联网安装 Microsoft 运行时。当前安装包未配置代码签名。
 
 资源管理器复制文件后按 Ctrl+V，或粘贴截图为临时 PNG；选择设备并点击发送才开始传输。蓝牙配对需在系统界面确认，应用内仍独立核对身份与接收请求。托盘后台接收、各功能已验证范围及实机待验项目见 Windows 开发说明。
 
 ## macOS 使用
 
-构建产物在 `macos/artifacts/`。打开 `FastTransfer.dmg`，将 `FastTransfer.app` 拖入“应用程序”，再启动。内部版本使用 ad-hoc 签名，未进行 Apple 公证；其他 Mac 首次打开如被 Gatekeeper 拦截，可在“系统设置 → 隐私与安全性”中手动允许。
+构建产物在 `macos/artifacts/`。打开 `Nearbyte.dmg`，将 `Nearbyte.app` 拖入“应用程序”，再启动。内部版本使用 ad-hoc 签名，未进行 Apple 公证；其他 Mac 首次打开如被 Gatekeeper 拦截，可在“系统设置 → 隐私与安全性”中手动允许。
 
 添加文件、文件夹，或者在 Finder 复制后按 ⌘V。剪贴板图片保存为临时 PNG。选择设备后点击发送；添加内容不会立即发送。单个文件直接发送，多项内容或文件夹合并为 ZIP，接收方保存 ZIP，不自动解压。
 
-局域网内运行 FastTransfer 的设备会通过 mDNS 被发现。首次接收显示设备身份指纹并请求确认，可勾选信任设备。请在两端设置中核对指纹后建立信任。已信任设备自动接收，且可以在设置里撤销。接收请求两分钟后过期；最多同时处理四个入站连接和一个发送任务。
+局域网内运行 Nearbyte 的设备会通过 mDNS 被发现。首次接收显示设备身份指纹并请求确认，可勾选信任设备。请在两端设置中核对指纹后建立信任。已信任设备自动接收，且可以在设置里撤销。接收请求两分钟后过期；最多同时处理四个入站连接和一个发送任务。
 
 默认接收目录为 `~/Downloads/FastTransfer`，可在设置中更改。同名文件添加 `(1)` 等序号；不会覆盖。取消、断线或校验失败时删除 `.part` 文件。第一版不提供断点续传。
 
-默认关闭主窗口或按 ⌘Q 完全退出。有任务进行时弹出退出确认。设置中开启“关闭窗口后最小化”后，关闭窗口会在菜单栏继续接收；该偏好立即保存，重启后仍生效。⌘Q 与菜单栏“退出 FastTransfer”始终退出程序。选择“菜单栏继续接收”会销毁 WebView，保留 Rust 接收核心；菜单栏入口重新创建界面，保留当前队列和任务。未信任的接收请求会恢复窗口以供确认。
+默认关闭主窗口或按 ⌘Q 完全退出。有任务进行时弹出退出确认。设置中开启“关闭窗口后最小化”后，关闭窗口会在菜单栏继续接收；该偏好立即保存，重启后仍生效。⌘Q 与菜单栏“退出 Nearbyte”始终退出程序。选择“菜单栏继续接收”会销毁 WebView，保留 Rust 接收核心；菜单栏入口重新创建界面，保留当前队列和任务。未信任的接收请求会恢复窗口以供确认。
 
 蓝牙按需开启：无可用 IPv4 网络时尝试自动启用；20 秒局域网搜索无结果时提供开启按钮；点击右上角连接状态，在下拉菜单中切换局域网或蓝牙模式。蓝牙模式只显示蓝牙设备，且两端都需要启用蓝牙模式。系统蓝牙关闭时需要用户在系统设置开启。一次主动扫描为八秒，完成后查询 FastTransfer SDP 服务，不连续扫描。首次连接由系统 API 发起配对，必要时提示核对配对码或输入 PIN；配对不等于应用信任。蓝牙发送前必须确认速度提示。手动选择连接模式后，自动回退不再覆盖该选择；重新启动程序后恢复默认自动判断。切回局域网会停止蓝牙扫描、撤销相关回调和服务，清理旧蓝牙错误。错误提示中的“重试”按当前模式重置连接状态并重新搜索，不自动切换模式。
 
@@ -53,7 +53,7 @@ Tauri 的标准 APP 产物位于根目录 `target/release/bundle/`。构建脚�
 
 Mac 界面采用 [Onyx Chapters](DESIGN.md)：纯黑画布、白色主操作、炭灰控件和分段进度条。发送页直接显示文件队列，底部固定目标设备和发送操作，设备列表按需展开；记录页显示真实传输统计与任务列表；设置页将身份指纹和信任说明收在可展开区域。页面通过底部浮动胶囊导航切换，保留各页滚动位置。窗口使用系统深色标题栏；顶栏、发送操作和导航固定，仅内容区纵向滚动。界面不使用装饰性图片，文件与设备仅显示对应类型图标。
 
-统一 Token 位于 `shared/ui/design-tokens.cjs`，由 Tailwind 同时生成 CSS 变量与 HeroUI 深色主题；颜色、字体、圆角、间距和控件尺寸在此维护。`shared/ui/src/Onyx.tsx` 提供文件类型标识与分段进度条。风格原文位于根目录 `DESIGN.md`，参考图保存在 `docs/design/onyx-chapters.jpg`。旧 HTML 参考保留在 `docs/design/fasttransfer-macos-apple.html`。macOS 应用图标未调整。
+统一 Token 位于 `shared/ui/design-tokens.cjs`，由 Tailwind 同时生成 CSS 变量与 HeroUI 深色主题；颜色、字体、圆角、间距和控件尺寸在此维护。`shared/ui/src/Onyx.tsx` 提供文件类型标识与分段进度条。风格原文位于根目录 `DESIGN.md`，参考图保存在 `docs/design/onyx-chapters.jpg`。旧 HTML 参考保留在 `docs/design/fasttransfer-macos-apple.html`。Nearbyte 字标使用 SVG。macOS 菜单栏使用单色模板图标，Windows 托盘使用透明底彩色图标。
 
 ⌘K 打开命令面板，支持搜索、方向键和回车。⌘O 添加文件，⇧⌘O 添加文件夹，⌘V 粘贴，⌘↵ 发送，⌘1 / ⌘2 / ⌘3 切换页面，设置页 ⌘S 保存。输入框内保留原生粘贴与撤销。移除或清空队列即时反馈，失败回滚；通过提示条、撤销按钮或 ⌘Z 恢复上一次移除，保留顺序、项目标识和剪贴板图片。后续新增、再次移除或开始发送会更新或结束该次撤销机会。
 

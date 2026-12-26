@@ -18,17 +18,15 @@ pub struct ExitState {
 
 pub fn setup_tray(app: &tauri::App) -> Result<()> {
     let show =
-        tauri::menu::MenuItem::with_id(app, "show", "打开 FastTransfer", true, None::<&str>)?;
+        tauri::menu::MenuItem::with_id(app, "show", "打开 Nearbyte", true, None::<&str>)?;
     let quit =
-        tauri::menu::MenuItem::with_id(app, "quit", "退出 FastTransfer", true, None::<&str>)?;
+        tauri::menu::MenuItem::with_id(app, "quit", "退出 Nearbyte", true, None::<&str>)?;
     let menu = tauri::menu::Menu::with_items(app, &[&show, &quit])?;
-    let icon = app
-        .default_window_icon()
-        .context("缺少系统托盘图标")?
-        .clone();
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-color.png"))
+        .context("无法加载系统托盘图标")?;
     tauri::tray::TrayIconBuilder::with_id("fasttransfer")
         .icon(icon)
-        .tooltip("FastTransfer · 局域网文件传输")
+        .tooltip("Nearbyte · 局域网文件传输")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -146,7 +144,7 @@ pub fn quit(app: tauri::AppHandle) {
         let handle = app.clone();
         app.dialog()
             .message("打包或传输正在进行。退出将中断任务，未完成的接收文件会被清理。")
-            .title("退出 FastTransfer？")
+            .title("退出 Nearbyte？")
             .buttons(MessageDialogButtons::OkCancelCustom(
                 "退出并中断".into(),
                 "继续传输".into(),
