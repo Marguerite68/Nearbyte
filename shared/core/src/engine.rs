@@ -173,9 +173,8 @@ impl Engine {
         self.emit();
         Ok(())
     }
-    // One queue edit can be undone, including clipboard images. Keep its temporary
-    // files until the next queue edit; the macOS clipboard directory owns final cleanup.
-    // Always acquire data before queue_undo, including during undo and sending.
+    // 临时图片保留到撤销机会结束，桌面壳的会话目录负责退出清理。
+    // 撤销和发送也必须先锁定 data，再锁定 queue_undo。
     fn replace_queue_undo(&self, data: &mut Snapshot, next: Option<Vec<QueueItem>>) {
         let mut history = self.queue_undo.lock().unwrap();
         let previous = std::mem::replace(&mut *history, next);

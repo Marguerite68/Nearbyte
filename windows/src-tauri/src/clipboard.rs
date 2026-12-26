@@ -1,21 +1,37 @@
 #[cfg(windows)]
-pub use native::read_paths;
+pub use native::read_content;
+
+pub enum ClipboardContent {
+    Files(Vec<std::path::PathBuf>),
+    Image(Vec<u8>, ImageFormat),
+}
+
+#[derive(Clone, Copy)]
+pub enum ImageFormat {
+    Png,
+    Dib,
+}
+
+pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[cfg(not(windows))]
-pub fn read_paths() -> anyhow::Result<Vec<std::path::PathBuf>> {
+pub fn read_content() -> anyhow::Result<ClipboardContent> {
     anyhow::bail!("文件剪贴板只在 Windows 桌面壳中可用");
 }
 
 #[cfg(windows)]
 mod native {
-    use anyhow::{bail, ensure, Context, Result};
+    use super::{ClipboardContent, ImageFormat};
+    use anyhow::{bail, ensure, Result};
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, ptr::null_mut};
     use windows_sys::Win32::{
         System::{
             DataExchange::{
                 CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+                RegisterClipboardFormatW,
             },
-            Ole::CF_HDROP,
+            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+            Ole::{CF_DIB, CF_DIBV5, CF_HDROP},
         },
         UI::Shell::{DragQueryFileW, HDROP},
     };
@@ -29,7 +45,7 @@ mod native {
         }
     }
 
-    pub fn read_paths() -> Result<Vec<PathBuf>> {
+    pub fn read_content() -> Result<ClipboardContent> {
         let mut opened = false;
         for attempt in 0..5 {
             if unsafe { OpenClipboard(null_mut()) } != 0 {
@@ -43,17 +59,42 @@ mod native {
         ensure!(opened, "剪贴板正被其他程序使用，请稍后重试");
         let _clipboard = OpenedClipboard;
         unsafe {
-            ensure!(
-                IsClipboardFormatAvailable(CF_HDROP as u32) != 0,
-                "剪贴板中没有文件或文件夹，请先在资源管理器中复制"
-            );
-            let drop = GetClipboardData(CF_HDROP as u32);
-            if drop.is_null() {
-                return Err(std::io::Error::last_os_error()).context("无法读取剪贴板文件列表");
+            if IsClipboardFormatAvailable(CF_HDROP as u32) != 0 {
+                let drop = GetClipboardData(CF_HDROP as u32);
+                ensure!(!drop.is_null(), "无法读取剪贴板文件列表");
+                // 句柄由剪贴板管理，仅复制路径，不调用 DragFinish 或修改源文件。
+                return paths_from_drop(drop).map(ClipboardContent::Files);
             }
-            // 句柄由剪贴板管理，仅复制路径，不调用 DragFinish 或修改源文件。
-            paths_from_drop(drop)
+            let png_name: Vec<u16> = "PNG".encode_utf16().chain(Some(0)).collect();
+            let png = RegisterClipboardFormatW(png_name.as_ptr());
+            for (format, kind) in [
+                (png, ImageFormat::Png),
+                (CF_DIBV5 as u32, ImageFormat::Dib),
+                (CF_DIB as u32, ImageFormat::Dib),
+            ] {
+                if format != 0 && IsClipboardFormatAvailable(format) != 0 {
+                    return read_image_bytes(format)
+                        .map(|bytes| ClipboardContent::Image(bytes, kind));
+                }
+            }
+            bail!("剪贴板中没有文件或图片，请先复制文件或截图")
         }
+    }
+
+    unsafe fn read_image_bytes(format: u32) -> Result<Vec<u8>> {
+        let handle = GetClipboardData(format);
+        ensure!(!handle.is_null(), "无法读取剪贴板图片");
+        let length = GlobalSize(handle);
+        ensure!(
+            length > 0 && length <= super::MAX_IMAGE_BYTES,
+            "剪贴板图片为空或超过 64 MiB"
+        );
+        let memory = GlobalLock(handle);
+        ensure!(!memory.is_null(), "无法锁定剪贴板图片");
+        let bytes = std::slice::from_raw_parts(memory.cast::<u8>(), length).to_vec();
+        GlobalUnlock(handle);
+        // 解码前释放剪贴板，避免编码大图时阻塞其他应用。
+        Ok(bytes)
     }
 
     unsafe fn paths_from_drop(drop: HDROP) -> Result<Vec<PathBuf>> {

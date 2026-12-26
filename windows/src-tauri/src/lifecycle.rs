@@ -53,6 +53,9 @@ fn shutdown(app: tauri::AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         let _ = engine.clear_queue();
+        let _ = app
+            .state::<Arc<crate::clipboard_images::ClipboardStore>>()
+            .cleanup();
         app.exit(0);
     });
 }

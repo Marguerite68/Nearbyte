@@ -32,6 +32,66 @@ async fn listener(engine: Arc<Engine>) -> (Device, tokio::task::JoinHandle<()>) 
 }
 
 #[tokio::test]
+async fn clipboard_png_is_sent_as_a_single_file_without_changing_pixels() {
+    use crate::clipboard::{ClipboardContent, ImageFormat};
+    use crate::clipboard_images::ClipboardStore;
+    use std::io::Cursor;
+
+    let root = tempfile::tempdir().unwrap();
+    let first_config = root.path().join("sender");
+    let first = create_engine(
+        &first_config,
+        root.path().join("downloads-a"),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let second = create_engine(
+        &root.path().join("receiver"),
+        root.path().join("downloads-b"),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let store = Arc::new(ClipboardStore::new(&first_config).unwrap());
+    let pixels = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 128]).unwrap();
+    let mut encoded = Cursor::new(Vec::new());
+    pixels
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .unwrap();
+    store
+        .import(
+            &first,
+            ClipboardContent::Image(encoded.into_inner(), ImageFormat::Png),
+        )
+        .await
+        .unwrap();
+    let item = first.snapshot().queue[0].clone();
+    let (device, task) = listener(second.clone()).await;
+    first.start_send(device, None, false).await.unwrap();
+    until(|| !second.snapshot().requests.is_empty()).await;
+    second
+        .decide(&second.snapshot().requests[0].id, true, false)
+        .unwrap();
+    until(|| !first.busy() && !second.busy()).await;
+    let snapshot = second.snapshot();
+    let saved = snapshot
+        .transfers
+        .last()
+        .unwrap()
+        .saved_path
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        std::fs::read(saved).unwrap(),
+        std::fs::read(&item.path).unwrap()
+    );
+    assert_eq!(image::open(saved).unwrap().into_rgba8(), pixels);
+    assert!(!saved.ends_with(".zip"));
+    store.cleanup().unwrap();
+    assert!(!std::path::Path::new(&item.path).exists());
+    task.abort();
+}
+
+#[tokio::test]
 async fn real_tcp_transfers_both_directions_with_approval_rejection_and_cancellation() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

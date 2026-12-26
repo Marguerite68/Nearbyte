@@ -2,6 +2,7 @@
 
 mod application;
 mod clipboard;
+mod clipboard_images;
 mod commands;
 #[cfg(test)]
 mod lan_tests;
@@ -57,6 +58,10 @@ fn main() {
                     let _ = handle.emit("state-changed", snapshot);
                 }),
             )?;
+
+            app.manage(Arc::new(clipboard_images::ClipboardStore::new(
+                &config_dir,
+            )?));
 
             app.manage(lifecycle::ExitState::default());
             app.manage(engine.clone());
