@@ -20,7 +20,14 @@ summary { cursor:pointer; list-style:none; }
 summary::-webkit-details-marker { display:none; }
 .app-shell { position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:0; overflow:hidden; background:var(--color-page); isolation:isolate; }
 .app-header { height:64px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); padding:0 var(--size-page-gutter); }
-.brand { display:block; width:154px; height:auto; flex:none; }
+.brand {
+  display:block;
+  width:154px;
+  height:auto;
+  flex:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
 .header-tools,.page-actions { display:flex; align-items:center; gap:var(--space-4); }
 .main-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scroll-padding-bottom:210px; scrollbar-color:var(--color-lift) var(--color-page); scrollbar-width:thin; }
 .page-content { max-width:var(--size-content-max); margin:0 auto; padding:var(--space-10) var(--size-page-gutter) 130px; }

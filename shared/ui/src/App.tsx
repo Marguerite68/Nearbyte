@@ -257,7 +257,7 @@ export default function App() {
 
   return <div className="app-shell">
     <header className="app-header">
-      <img className="brand" src="/branding/nearbyte-logo.svg" alt="Nearbyte"/>
+      <img className="brand" src="/branding/nearbyte-logo.svg" alt="Nearbyte" draggable={false}/>
       <div className="header-tools"><Button variant="light" className="command-trigger" aria-label="打开命令面板" title={`命令面板 ${pasteModifier}K`} startContent={<Search size={16}/>} onPress={openCommands}><kbd>{shortcut('⌘K')}</kbd></Button>
       <Dropdown placement="bottom-end" classNames={{content:'ft-menu-surface'}}>
         <DropdownTrigger><Button variant="bordered" className="connection-pill" aria-label="切换连接模式" isDisabled={!ready||!canTransfer} startContent={state.bluetooth.enabled?<Bluetooth size={15}/>:<Wifi size={15}/>} endContent={<ChevronDown size={13}/>}><i className={state.lanAvailable||state.bluetooth.enabled?'online':''}/>{state.bluetooth.enabled?'蓝牙':state.lanAvailable?'局域网':'未连接'}</Button></DropdownTrigger>
