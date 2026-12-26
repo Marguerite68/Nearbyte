@@ -142,6 +142,7 @@ pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn() -> Result<()>) -> Re
         }
     }
     drop(find);
+    eprintln!("Bluetooth inquiry: {} candidates", candidates.len());
     let mut devices = Vec::new();
     // Inquiry 结束后才查询 SDP；只展示提供 FastTransfer UUID 的设备。
     for device in candidates {
@@ -149,7 +150,23 @@ pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn() -> Result<()>) -> Re
             break;
         }
         let address = unsafe { device.Address.Anonymous.ullLong };
-        if let Ok(Some(channel)) = service_channel(address) {
+        #[cfg(test)]
+        {
+            let end = device
+                .szName
+                .iter()
+                .position(|ch| *ch == 0)
+                .unwrap_or(device.szName.len());
+            eprintln!(
+                "Bluetooth candidate: {}",
+                String::from_utf16_lossy(&device.szName[..end])
+            );
+        }
+        let service = service_channel(address);
+        if let Err(error) = &service {
+            eprintln!("Bluetooth SDP query: {error:#}");
+        }
+        if let Ok(Some(channel)) = service {
             let address_text = format_address(address);
             let name_end = device
                 .szName
@@ -259,30 +276,37 @@ fn parse_service_channel(buffer: &[u64], length: usize, address: u64) -> Result<
         return Ok(None);
     }
     let socket = read_record::<CSADDR_INFO>(buffer, length, query.lpcsaBuffer)?;
-    // Windows SDP 将远端服务端点放在 LocalAddr；兼容返回 RemoteAddr 的提供者。
-    let remote = if socket.LocalAddr.lpSockaddr.is_null() {
-        socket.RemoteAddr
-    } else {
-        socket.LocalAddr
-    };
-    ensure!(
-        !remote.lpSockaddr.is_null()
-            && remote.iSockaddrLength as usize >= size_of::<SOCKADDR_BTH>(),
-        "蓝牙服务地址无效"
-    );
-    let remote = read_record::<SOCKADDR_BTH>(buffer, length, remote.lpSockaddr.cast())?;
-    ensure!(
-        remote.addressFamily == AF_BTH && remote.btAddr == address,
-        "蓝牙服务地址不匹配"
-    );
-    let port = remote.port;
-    ensure!((1..=30).contains(&port), "蓝牙 RFCOMM 通道无效");
-    Ok(Some(port as u16))
+    // 两个字段都可能存在，必须按目标设备匹配，而非仅检查 LocalAddr 非空。
+    for endpoint in [socket.LocalAddr, socket.RemoteAddr] {
+        if endpoint.lpSockaddr.is_null() {
+            continue;
+        }
+        ensure!(
+            endpoint.iSockaddrLength as usize >= size_of::<SOCKADDR_BTH>(),
+            "蓝牙服务地址无效"
+        );
+        let peer = read_record::<SOCKADDR_BTH>(buffer, length, endpoint.lpSockaddr.cast())?;
+        if peer.addressFamily != AF_BTH || peer.btAddr != address {
+            continue;
+        }
+        let port = peer.port;
+        if (1..=30).contains(&port) {
+            return Ok(Some(port as u16));
+        }
+    }
+    anyhow::bail!("蓝牙服务地址或 RFCOMM 通道不匹配")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "需要真实蓝牙适配器和附近开启服务的测试设备"]
+    fn diagnose_hardware_service_discovery() {
+        let devices = scan(|| true, || Ok(())).unwrap();
+        eprintln!("FastTransfer services found: {}", devices.len());
+    }
 
     #[test]
     fn bluetooth_addresses_match_sdp_context_and_service_uuid_is_shared_with_mac() {
@@ -316,6 +340,23 @@ mod tests {
                 serviceClassId: SERVICE_UUID,
                 port: 17,
             });
+        }
+        assert_eq!(
+            parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),
+            Some(17)
+        );
+        unsafe {
+            let local = base.add(768).cast::<SOCKADDR_BTH>();
+            local.write_unaligned(SOCKADDR_BTH {
+                addressFamily: AF_BTH,
+                btAddr: 0x998877665544,
+                port: 0,
+                ..Default::default()
+            });
+            (*socket).LocalAddr = SOCKET_ADDRESS {
+                lpSockaddr: local.cast(),
+                iSockaddrLength: size_of::<SOCKADDR_BTH>() as i32,
+            };
         }
         assert_eq!(
             parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),

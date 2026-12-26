@@ -139,6 +139,8 @@ Mac 端需要在 macOS 上回归构建及启动。当前本机验证使用 Windo
 
 ## 第 10 切片实现与验证范围
 
+- 适配器实测发现 `LocalAddr` 与 `RemoteAddr` 可同时返回，前者非空不代表它就是目标设备。修正为逐项匹配目标地址和有效通道，保留记录边界校验；回归覆盖本地地址非空但远端地址才匹配的情况。修正后的原生硬件扫描已发现 Mac 的 FastTransfer 服务，配对及双向无线传输尚未验收。新增显式忽略的硬件诊断测试，可用 `diagnose_hardware_service_discovery -- --ignored --nocapture` 单独运行。
+
 - 45 项常规测试通过，另 1 项 mDNS 测试默认跳过。新增测试用本机 TCP 监听套接字运行同一原生 accept 与读写桥，覆盖蓝牙传输标签下的接收、拒绝、取消、断开后重连、最终文件字节一致、关闭监听和 4 条未验证连接上限。
 - 按 Windows 文档修正 SDP 服务端点优先从 `LocalAddr` 读取，并保留另一提供者字段的兼容；测试同时覆盖两种返回形式。SDP 查询上下文改由 `WSAAddressToStringW` 生成。
 - Rust 格式、Clippy（包含测试并禁止警告）、前端发布构建与 Windows 调试 EXE 构建通过。真正的服务发布/撤销、Mac 到 Windows 的配对与无线接收，以及无线断开后的重连仍待实机验收。
