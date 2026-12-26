@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod application;
+mod bluetooth;
 mod clipboard;
 mod clipboard_images;
 mod commands;
@@ -37,6 +38,9 @@ fn main() {
             commands::revoke_trust,
             commands::set_minimize_on_close,
             commands::background,
+            commands::bluetooth,
+            commands::scan_bluetooth,
+            commands::bluetooth_settings,
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -57,9 +61,22 @@ fn main() {
 
             app.manage(lifecycle::ExitState::default());
             app.manage(engine.clone());
+            let bluetooth = bluetooth::BluetoothManager::new(engine.clone());
+            app.manage(bluetooth.clone());
             lifecycle::setup_tray(app)?;
             tauri::async_runtime::spawn(async move {
                 engine.start();
+                let mut auto_attempted = false;
+                loop {
+                    if !engine.snapshot().lan_available && !auto_attempted {
+                        auto_attempted = true;
+                        let _ = bluetooth.set_mode(true, false).await;
+                    }
+                    if engine.snapshot().lan_available {
+                        auto_attempted = false;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                }
             });
             Ok(())
         })

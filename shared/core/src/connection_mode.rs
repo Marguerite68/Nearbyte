@@ -26,6 +26,17 @@ impl ConnectionSelection {
     pub fn is_current(&self, token: SelectionToken) -> bool {
         self.0.lock().unwrap().revision == token.0
     }
+
+    pub fn apply_if_current(&self, token: SelectionToken, apply: impl FnOnce()) -> bool {
+        let selection = self.0.lock().unwrap();
+        if selection.revision != token.0 {
+            return false;
+        }
+        // 应用结果期间阻止新的模式选择，避免旧扫描在切回局域网后重新覆盖状态。
+        apply();
+        drop(selection);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -60,5 +71,10 @@ mod tests {
         assert!(!modes.is_current(first));
         assert!(!modes.is_current(second));
         assert!(modes.is_current(third));
+        let mut applied = false;
+        assert!(!modes.apply_if_current(first, || applied = true));
+        assert!(!applied);
+        assert!(modes.apply_if_current(third, || applied = true));
+        assert!(applied);
     }
 }

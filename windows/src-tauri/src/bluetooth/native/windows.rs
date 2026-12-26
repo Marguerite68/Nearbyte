@@ -1,0 +1,294 @@
+use anyhow::{ensure, Context, Result};
+use fasttransfer_core::Device;
+use std::{mem::size_of, ptr::null_mut};
+use windows_sys::{
+    core::GUID,
+    Win32::{
+        Devices::Bluetooth::*,
+        Foundation::{CloseHandle, GetLastError, ERROR_NO_MORE_ITEMS, HANDLE},
+        Networking::WinSock::*,
+    },
+};
+
+pub const SERVICE_UUID: GUID = GUID::from_u128(0x7d2e4f10_6b91_4ec8_a739_c49218542301);
+
+struct Radio(HANDLE);
+impl Drop for Radio {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
+struct DeviceSearch(HBLUETOOTH_DEVICE_FIND);
+impl Drop for DeviceSearch {
+    fn drop(&mut self) {
+        unsafe {
+            BluetoothFindDeviceClose(self.0);
+        }
+    }
+}
+
+pub struct Winsock;
+impl Winsock {
+    pub fn start() -> Result<Self> {
+        let mut data = WSADATA::default();
+        let status = unsafe { WSAStartup(0x0202, &mut data) };
+        ensure!(status == 0, "蓝牙套接字初始化失败：{status}");
+        Ok(Self)
+    }
+}
+impl Drop for Winsock {
+    fn drop(&mut self) {
+        unsafe {
+            WSACleanup();
+        }
+    }
+}
+
+struct ServiceSearch(HANDLE);
+impl Drop for ServiceSearch {
+    fn drop(&mut self) {
+        unsafe {
+            WSALookupServiceEnd(self.0);
+        }
+    }
+}
+
+fn open_radio() -> Result<Radio> {
+    let parameters = BLUETOOTH_FIND_RADIO_PARAMS {
+        dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
+    };
+    let mut radio = null_mut();
+    let find = unsafe { BluetoothFindFirstRadio(&parameters, &mut radio) };
+    ensure!(
+        !find.is_null(),
+        "未找到可用蓝牙适配器，请连接适配器并在系统设置开启蓝牙"
+    );
+    unsafe {
+        BluetoothFindRadioClose(find);
+    }
+    ensure!(!radio.is_null(), "无法打开蓝牙适配器");
+    Ok(Radio(radio))
+}
+
+pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn()) -> Result<Vec<Device>> {
+    let radio = open_radio()?;
+    let _winsock = Winsock::start()?;
+    if !is_current() {
+        return Ok(vec![]);
+    }
+    ready();
+    let parameters = BLUETOOTH_DEVICE_SEARCH_PARAMS {
+        dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
+        fReturnAuthenticated: 1,
+        fReturnRemembered: 1,
+        fReturnUnknown: 1,
+        fReturnConnected: 1,
+        fIssueInquiry: 1,
+        cTimeoutMultiplier: 6,
+        hRadio: radio.0,
+    };
+    let mut device = BLUETOOTH_DEVICE_INFO {
+        dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32,
+        ..Default::default()
+    };
+    let find = unsafe { BluetoothFindFirstDevice(&parameters, &mut device) };
+    if find.is_null() {
+        let error = unsafe { GetLastError() };
+        ensure!(error == ERROR_NO_MORE_ITEMS, "蓝牙设备搜索失败：{error}");
+        return Ok(vec![]);
+    }
+    let find = DeviceSearch(find);
+    let mut candidates = Vec::new();
+    loop {
+        candidates.push(device);
+        if !is_current() || candidates.len() >= 64 {
+            break;
+        }
+        if unsafe { BluetoothFindNextDevice(find.0, &mut device) } == 0 {
+            let error = unsafe { GetLastError() };
+            ensure!(error == ERROR_NO_MORE_ITEMS, "蓝牙设备搜索失败：{error}");
+            break;
+        }
+    }
+    drop(find);
+    let mut devices = Vec::new();
+    // Inquiry 结束后才查询 SDP；只展示提供 FastTransfer UUID 的设备。
+    for device in candidates {
+        if !is_current() {
+            break;
+        }
+        let address = unsafe { device.Address.Anonymous.ullLong };
+        if let Ok(Some(channel)) = service_channel(address) {
+            let address_text = format_address(address);
+            let name_end = device
+                .szName
+                .iter()
+                .position(|ch| *ch == 0)
+                .unwrap_or(device.szName.len());
+            let name = String::from_utf16_lossy(&device.szName[..name_end]);
+            devices.push(Device {
+                id: format!("bt:{address_text}"),
+                name: if name.is_empty() {
+                    address_text.clone()
+                } else {
+                    name
+                },
+                platform: "电脑".into(),
+                transport: "bluetooth".into(),
+                addresses: vec![address_text],
+                port: channel,
+            });
+        }
+    }
+    Ok(devices)
+}
+
+pub fn format_address(address: u64) -> String {
+    (0..6)
+        .rev()
+        .map(|index| format!("{:02X}", (address >> (index * 8)) & 0xff))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+pub fn service_channel(address: u64) -> Result<Option<u16>> {
+    let mut uuid = SERVICE_UUID;
+    let mut context: Vec<u16> = format!("({})", format_address(address))
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let query = WSAQUERYSETW {
+        dwSize: size_of::<WSAQUERYSETW>() as u32,
+        lpServiceClassId: &mut uuid,
+        dwNameSpace: NS_BTH,
+        lpszContext: context.as_mut_ptr(),
+        ..Default::default()
+    };
+    let mut handle = null_mut();
+    let flags = LUP_RETURN_ADDR | LUP_FLUSHCACHE;
+    let result = unsafe { WSALookupServiceBeginW(&query, flags, &mut handle) };
+    if result != 0 {
+        return Err(std::io::Error::from_raw_os_error(unsafe {
+            WSAGetLastError()
+        }))
+        .context("无法查询 FastTransfer 蓝牙服务");
+    }
+    let search = ServiceSearch(handle);
+    // u64 存储保证 WSAQUERYSETW 和返回地址的对齐，避免把 Vec<u8> 强转为结构引用。
+    let mut buffer = vec![0u64; 8192];
+    let mut length = (buffer.len() * 8) as u32;
+    let result =
+        unsafe { WSALookupServiceNextW(search.0, flags, &mut length, buffer.as_mut_ptr().cast()) };
+    if result != 0 {
+        let error = unsafe { WSAGetLastError() };
+        if error == WSA_E_NO_MORE || error == WSAENOMORE || error == WSASERVICE_NOT_FOUND {
+            return Ok(None);
+        }
+        return Err(std::io::Error::from_raw_os_error(error))
+            .context("无法读取 FastTransfer 蓝牙服务");
+    }
+    ensure!(
+        length as usize <= buffer.len() * 8,
+        "蓝牙服务记录超出缓冲区"
+    );
+    parse_service_channel(&buffer, length as usize, address)
+}
+
+fn read_record<T: Copy>(buffer: &[u64], length: usize, pointer: *const T) -> Result<T> {
+    let start = buffer.as_ptr() as usize;
+    let end = start.checked_add(length).context("蓝牙服务记录长度无效")?;
+    let position = pointer as usize;
+    let pointer_end = position
+        .checked_add(size_of::<T>())
+        .context("蓝牙服务地址无效")?;
+    ensure!(
+        position >= start && pointer_end <= end,
+        "蓝牙服务记录包含越界地址"
+    );
+    Ok(unsafe { std::ptr::read_unaligned(pointer) })
+}
+
+fn parse_service_channel(buffer: &[u64], length: usize, address: u64) -> Result<Option<u16>> {
+    ensure!(length <= buffer.len() * 8, "蓝牙服务记录长度无效");
+    let query = read_record::<WSAQUERYSETW>(buffer, length, buffer.as_ptr().cast())?;
+    if query.dwNumberOfCsAddrs == 0 || query.lpcsaBuffer.is_null() {
+        return Ok(None);
+    }
+    let socket = read_record::<CSADDR_INFO>(buffer, length, query.lpcsaBuffer)?;
+    let remote = socket.RemoteAddr;
+    ensure!(
+        !remote.lpSockaddr.is_null()
+            && remote.iSockaddrLength as usize >= size_of::<SOCKADDR_BTH>(),
+        "蓝牙服务地址无效"
+    );
+    let remote = read_record::<SOCKADDR_BTH>(buffer, length, remote.lpSockaddr.cast())?;
+    ensure!(
+        remote.addressFamily == AF_BTH && remote.btAddr == address,
+        "蓝牙服务地址不匹配"
+    );
+    let port = remote.port;
+    ensure!((1..=30).contains(&port), "蓝牙 RFCOMM 通道无效");
+    Ok(Some(port as u16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_addresses_match_sdp_context_and_service_uuid_is_shared_with_mac() {
+        assert_eq!(format_address(0x001122AABBCC), "00:11:22:AA:BB:CC");
+        assert_eq!(SERVICE_UUID.data1, 0x7d2e4f10);
+    }
+
+    #[test]
+    fn sdp_records_validate_pointers_peer_address_and_rfcomm_channel() {
+        let mut buffer = vec![0u64; 256];
+        let base = buffer.as_mut_ptr().cast::<u8>();
+        let query = base.cast::<WSAQUERYSETW>();
+        let socket = unsafe { base.add(256).cast::<CSADDR_INFO>() };
+        let remote = unsafe { base.add(512).cast::<SOCKADDR_BTH>() };
+        unsafe {
+            query.write(WSAQUERYSETW {
+                dwNumberOfCsAddrs: 1,
+                lpcsaBuffer: socket,
+                ..Default::default()
+            });
+            socket.write(CSADDR_INFO {
+                RemoteAddr: SOCKET_ADDRESS {
+                    lpSockaddr: remote.cast(),
+                    iSockaddrLength: size_of::<SOCKADDR_BTH>() as i32,
+                },
+                ..Default::default()
+            });
+            remote.write_unaligned(SOCKADDR_BTH {
+                addressFamily: AF_BTH,
+                btAddr: 0x112233445566,
+                serviceClassId: SERVICE_UUID,
+                port: 17,
+            });
+        }
+        assert_eq!(
+            parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),
+            Some(17)
+        );
+        assert!(parse_service_channel(&buffer, 2048, 0x665544332211).is_err());
+        assert!(parse_service_channel(&buffer, 512, 0x112233445566).is_err());
+        for port in [0, 31, u32::MAX] {
+            unsafe {
+                std::ptr::addr_of_mut!((*remote).port).write_unaligned(port);
+            }
+            assert!(parse_service_channel(&buffer, 2048, 0x112233445566).is_err());
+        }
+        unsafe {
+            (*query).lpcsaBuffer = std::ptr::null_mut();
+        }
+        assert_eq!(
+            parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),
+            None
+        );
+    }
+}

@@ -171,6 +171,8 @@ fn shutdown(app: tauri::AppHandle) {
         .quitting
         .store(true, Ordering::SeqCst);
     let engine = app.state::<Arc<Engine>>().inner().clone();
+    app.state::<Arc<crate::bluetooth::BluetoothManager>>()
+        .stop();
     engine.cancel_all();
     tauri::async_runtime::spawn(async move {
         // 等待任务释放临时文件，再结束进程。

@@ -23,6 +23,7 @@ pub fn desktop_capabilities() -> Vec<&'static str> {
         "clipboard",
         "clipboardImage",
         "background",
+        "bluetooth",
     ]
 }
 
@@ -75,8 +76,15 @@ pub async fn choose_items(
 }
 
 #[tauri::command]
-pub async fn refresh(engine: tauri::State<'_, Arc<Engine>>) -> CmdResult<()> {
-    fasttransfer_core::discovery::refresh(engine.inner().clone()).map_err(error)
+pub async fn refresh(
+    engine: tauri::State<'_, Arc<Engine>>,
+    bluetooth: tauri::State<'_, Arc<crate::bluetooth::BluetoothManager>>,
+) -> CmdResult<()> {
+    if engine.snapshot().bluetooth.enabled {
+        bluetooth.scan().await.map_err(error)
+    } else {
+        fasttransfer_core::discovery::refresh(engine.inner().clone()).map_err(error)
+    }
 }
 
 #[tauri::command]
@@ -120,6 +128,30 @@ pub fn set_minimize_on_close(engine: tauri::State<Arc<Engine>>, enabled: bool) -
 #[tauri::command]
 pub async fn background(app: tauri::AppHandle) -> CmdResult<()> {
     crate::lifecycle::enter_background(&app).map_err(error)
+}
+
+#[tauri::command]
+pub async fn bluetooth(
+    bluetooth: tauri::State<'_, Arc<crate::bluetooth::BluetoothManager>>,
+    enabled: bool,
+) -> CmdResult<()> {
+    bluetooth.set_mode(enabled, true).await.map_err(error)
+}
+
+#[tauri::command]
+pub async fn scan_bluetooth(
+    bluetooth: tauri::State<'_, Arc<crate::bluetooth::BluetoothManager>>,
+) -> CmdResult<()> {
+    bluetooth.scan().await.map_err(error)
+}
+
+#[tauri::command]
+pub fn bluetooth_settings() -> CmdResult<()> {
+    Command::new("explorer.exe")
+        .arg("ms-settings:bluetooth")
+        .spawn()
+        .map_err(error)?;
+    Ok(())
 }
 
 #[tauri::command]

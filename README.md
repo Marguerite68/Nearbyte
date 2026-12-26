@@ -2,7 +2,7 @@
 
 根据 [需求与技术共识](需求与技术共识.md) 实现的桌面程序。macOS 版本支持 macOS 13 及以上；Windows 版本已接入局域网设备发现和双向文件传输。UI 使用 React / TypeScript / HeroUI 2.8.10 / Vite，桌面壳使用 Tauri 2，文件与传输逻辑使用共享 Rust 核心。macOS 的文件剪贴板、图片粘贴、Finder 与经典蓝牙 RFCOMM 使用 Objective-C 桥接。
 
-Windows 当前功能和启动步骤见 [Windows 开发说明](docs/WINDOWS.md)。
+Windows 当前功能、各切片验证范围和启动步骤见 [Windows 开发说明](docs/WINDOWS.md)。Windows 蓝牙模式与经典蓝牙 SDP 发现已接入，当前仍待带适配器的 Windows 与 Mac 实测。
 
 ## macOS 使用
 

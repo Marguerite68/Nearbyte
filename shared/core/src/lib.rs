@@ -1,3 +1,4 @@
+pub mod connection_mode;
 pub mod discovery;
 pub mod engine;
 pub mod files;

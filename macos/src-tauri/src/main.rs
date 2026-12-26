@@ -1,4 +1,4 @@
-mod connection_mode;
+use fasttransfer_core::connection_mode;
 mod native;
 use fasttransfer_core::{platform, Engine, Snapshot};
 use std::{
