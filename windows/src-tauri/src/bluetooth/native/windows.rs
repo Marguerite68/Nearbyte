@@ -101,21 +101,100 @@ pub fn pair_device(address: u64) -> Result<()> {
     Ok(())
 }
 
-pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn() -> Result<()>) -> Result<Vec<Device>> {
+pub fn scan(
+    is_current: impl Fn() -> bool,
+    ready: impl Fn() -> Result<()>,
+    mut publish: impl FnMut(&[Device]),
+) -> Result<Vec<Device>> {
     let radio = open_radio()?;
     let _winsock = Winsock::start()?;
     if !is_current() {
         return Ok(vec![]);
     }
     ready()?;
+    let mut devices: Vec<Device> = Vec::new();
+    // Windows returns inquiry results in batches. Probe known computers first,
+    // then split the original six 1.28s units into three short inquiries.
+    let mut probed = std::collections::HashSet::new();
+    for round in 0..=3 {
+        let inquiry = round != 0;
+        if !is_current() {
+            break;
+        }
+        let candidates = candidates(&radio, inquiry, &is_current)?;
+        for device in candidates {
+            if !inquiry && (device.ulClassofDevice >> 8) & 0x1f != 1 {
+                continue;
+            }
+            if !is_current() {
+                break;
+            }
+            let address = unsafe { device.Address.Anonymous.ullLong };
+            if inquiry && !probed.insert(address) {
+                continue;
+            }
+            let address_text = format_address(address);
+            if devices
+                .iter()
+                .any(|d| d.addresses.first() == Some(&address_text))
+            {
+                continue;
+            }
+            #[cfg(test)]
+            {
+                let end = device
+                    .szName
+                    .iter()
+                    .position(|ch| *ch == 0)
+                    .unwrap_or(device.szName.len());
+                eprintln!(
+                    "Bluetooth candidate: {}",
+                    String::from_utf16_lossy(&device.szName[..end])
+                );
+            }
+            let service = service_channel(address);
+            if let Err(error) = &service {
+                eprintln!("Bluetooth SDP query: {error:#}");
+            }
+            if let Ok(Some(channel)) = service {
+                let name_end = device
+                    .szName
+                    .iter()
+                    .position(|ch| *ch == 0)
+                    .unwrap_or(device.szName.len());
+                let name = String::from_utf16_lossy(&device.szName[..name_end]);
+                devices.push(Device {
+                    id: format!("bt:{address_text}"),
+                    name: if name.is_empty() {
+                        address_text.clone()
+                    } else {
+                        name
+                    },
+                    platform: "电脑".into(),
+                    transport: "bluetooth".into(),
+                    addresses: vec![address_text],
+                    port: channel,
+                });
+                publish(&devices);
+            }
+        }
+    }
+    Ok(devices)
+}
+
+fn candidates(
+    radio: &Radio,
+    inquiry: bool,
+    is_current: &impl Fn() -> bool,
+) -> Result<Vec<BLUETOOTH_DEVICE_INFO>> {
     let parameters = BLUETOOTH_DEVICE_SEARCH_PARAMS {
         dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
         fReturnAuthenticated: 1,
         fReturnRemembered: 1,
-        fReturnUnknown: 1,
+        fReturnUnknown: inquiry.into(),
         fReturnConnected: 1,
-        fIssueInquiry: 1,
-        cTimeoutMultiplier: 6,
+        fIssueInquiry: inquiry.into(),
+        cTimeoutMultiplier: 2,
         hRadio: radio.0,
     };
     let mut device = BLUETOOTH_DEVICE_INFO {
@@ -143,52 +222,7 @@ pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn() -> Result<()>) -> Re
     }
     drop(find);
     eprintln!("Bluetooth inquiry: {} candidates", candidates.len());
-    let mut devices = Vec::new();
-    // Inquiry 结束后才查询 SDP；只展示提供 FastTransfer UUID 的设备。
-    for device in candidates {
-        if !is_current() {
-            break;
-        }
-        let address = unsafe { device.Address.Anonymous.ullLong };
-        #[cfg(test)]
-        {
-            let end = device
-                .szName
-                .iter()
-                .position(|ch| *ch == 0)
-                .unwrap_or(device.szName.len());
-            eprintln!(
-                "Bluetooth candidate: {}",
-                String::from_utf16_lossy(&device.szName[..end])
-            );
-        }
-        let service = service_channel(address);
-        if let Err(error) = &service {
-            eprintln!("Bluetooth SDP query: {error:#}");
-        }
-        if let Ok(Some(channel)) = service {
-            let address_text = format_address(address);
-            let name_end = device
-                .szName
-                .iter()
-                .position(|ch| *ch == 0)
-                .unwrap_or(device.szName.len());
-            let name = String::from_utf16_lossy(&device.szName[..name_end]);
-            devices.push(Device {
-                id: format!("bt:{address_text}"),
-                name: if name.is_empty() {
-                    address_text.clone()
-                } else {
-                    name
-                },
-                platform: "电脑".into(),
-                transport: "bluetooth".into(),
-                addresses: vec![address_text],
-                port: channel,
-            });
-        }
-    }
-    Ok(devices)
+    Ok(candidates)
 }
 
 pub fn format_address(address: u64) -> String {
@@ -304,7 +338,12 @@ mod tests {
     #[test]
     #[ignore = "需要真实蓝牙适配器和附近开启服务的测试设备"]
     fn diagnose_hardware_service_discovery() {
-        let devices = scan(|| true, || Ok(())).unwrap();
+        let devices = scan(
+            || true,
+            || Ok(()),
+            |devices| eprintln!("Discovered {} while scanning", devices.len()),
+        )
+        .unwrap();
         eprintln!("FastTransfer services found: {}", devices.len());
     }
 

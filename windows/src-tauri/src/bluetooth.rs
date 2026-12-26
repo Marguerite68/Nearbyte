@@ -84,6 +84,18 @@ impl BluetoothManager {
                     );
                     Ok(())
                 },
+                |devices| {
+                    manager.publish(
+                        token,
+                        BluetoothStatus {
+                            enabled: true,
+                            powered: true,
+                            scanning: true,
+                            error: None,
+                        },
+                        Some(devices.to_vec()),
+                    )
+                },
             )
         })
         .await

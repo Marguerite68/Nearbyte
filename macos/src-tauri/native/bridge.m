@@ -31,9 +31,17 @@ static NSString *errorText(IOReturn status) { return [NSString stringWithFormat:
 - (void)close;
 @end
 
+@interface FTDiscovery : NSObject
+@property (weak) FTManager *owner;
+@property NSMutableSet *pending;
+@property NSMutableSet *queried;
+- (BOOL)query:(IOBluetoothDevice *)device;
+@end
+
 @interface FTManager : NSObject <IOBluetoothDeviceInquiryDelegate,IOBluetoothDevicePairDelegate>
 @property BOOL enabled;
 @property BOOL scanning;
+@property FTDiscovery *discovery;
 @property NSString *lastError;
 @property IOBluetoothSDPServiceRecord *service;
 @property IOBluetoothUserNotification *notification;
@@ -109,6 +117,43 @@ static FTManager *manager;
 }
 @end
 
+@implementation FTDiscovery
+- (instancetype)init {
+    if ((self=[super init])) {
+        _pending=[NSMutableSet set];
+        _queried=[NSMutableSet set];
+    }
+    return self;
+}
+- (BOOL)query:(IOBluetoothDevice *)device {
+    if ([self.queried containsObject:device]) return YES;
+    [self.pending addObject:device];
+    if ([device performSDPQuery:self]!=kIOReturnSuccess) {
+        [self.pending removeObject:device];
+        return NO;
+    }
+    [self.queried addObject:device];
+    return YES;
+}
+- (void)sdpQueryComplete:(IOBluetoothDevice *)device status:(IOReturn)status {
+    FTManager *owner=self.owner;
+    if (owner.discovery!=self || !owner.enabled || ![self.pending containsObject:device]) return;
+    [self.pending removeObject:device];
+    // Retry failures caused by radio contention once the inquiry is over.
+    if (status!=kIOReturnSuccess && owner.inquiry) [self.queried removeObject:device];
+    if (status==kIOReturnSuccess) {
+        IOBluetoothSDPServiceRecord *record=[device getServiceRecordForUUID:serviceUUID()];
+        BluetoothRFCOMMChannelID channel=0;
+        if (record && [record getRFCOMMChannelID:&channel]==kIOReturnSuccess && channel>0 && channel<=30) {
+            NSString *address=device.addressString;
+            owner.devices[address]=@{@"id":[@"bt:" stringByAppendingString:address],@"name":device.name?:address,@"platform":@"电脑",@"transport":@"bluetooth",@"addresses":@[address],@"port":@(channel)};
+        }
+    }
+    if (!owner.inquiry && !self.pending.count) owner.scanning=NO;
+    [owner report];
+}
+@end
+
 @implementation FTManager
 - (instancetype)init {
     if ((self=[super init])) {
@@ -128,13 +173,14 @@ static FTManager *manager;
     [self.tunnels addObject:tunnel];
     emit(@{@"event":@"incoming",@"fd":@(fd)});
 }
-- (void)deviceInquiryDeviceFound:(IOBluetoothDeviceInquiry *)sender device:(IOBluetoothDevice *)device { /* SDP is deferred until the inquiry completes, as required by IOBluetooth. */ }
+- (void)deviceInquiryDeviceFound:(IOBluetoothDeviceInquiry *)sender device:(IOBluetoothDevice *)device {
+    if (self.enabled && sender==self.inquiry) [self.discovery query:device];
+}
 - (NSArray *)pairedDevices { return [IOBluetoothDevice pairedDevices] ?: @[]; }
 - (void)deviceInquiryComplete:(IOBluetoothDeviceInquiry *)sender error:(IOReturn)error aborted:(BOOL)aborted {
     // stop can still deliver a queued completion after switching modes. An
     // earlier inquiry can also complete after a new Bluetooth scan starts.
     if (!self.enabled || !self.scanning || sender!=self.inquiry) return;
-    self.scanning=NO;
     self.inquiry=nil;
     sender.delegate=nil;
     if (!aborted) {
@@ -142,12 +188,23 @@ static FTManager *manager;
         NSMutableSet *found=[NSMutableSet setWithArray:sender.foundDevices?:@[]];
         [found addObjectsFromArray:[self pairedDevices]];
         BOOL querying=NO;
+        // UUID-filtered inquiries can start without ever calling back on macOS.
+        // Browse services and match the FastTransfer UUID in sdpQueryComplete.
         for (IOBluetoothDevice *device in found) {
-            if ([device performSDPQuery:self uuids:@[serviceUUID()]]==kIOReturnSuccess) querying=YES;
+            if ([self.discovery query:device]) querying=YES;
         }
         if (error!=kIOReturnSuccess && !(error==1 && querying)) {
             self.lastError=[NSString stringWithFormat:@"蓝牙扫描中断（0x%08x），请在系统蓝牙设置中配对后重试。",error];
         }
+    }
+    self.scanning=self.discovery.pending.count>0;
+    if (self.scanning) {
+        FTDiscovery *scan=self.discovery;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            if (self.discovery!=scan || !self.scanning) return;
+            self.scanning=NO;
+            [self report];
+        });
     }
     [self report];
 }
@@ -155,14 +212,13 @@ static FTManager *manager;
     if (!self.enabled) return;
     NSString *address=device.addressString;
     NSString *request=self.connections[address];
+    if (!request) return;
     IOBluetoothSDPServiceRecord *record=[device getServiceRecordForUUID:serviceUUID()];
     BluetoothRFCOMMChannelID channelID=0;
     if (status!=kIOReturnSuccess || !record || [record getRFCOMMChannelID:&channelID]!=kIOReturnSuccess) {
         if (request) {emit(@{@"event":@"connectError",@"request":request,@"error":@"设备未提供 FastTransfer 蓝牙服务，请开启对方的蓝牙模式并完成配对。"});[self.connections removeObjectForKey:address];}
         return;
     }
-    self.devices[address]=@{@"id":[@"bt:" stringByAppendingString:address],@"name":device.name?:address,@"platform":@"电脑",@"transport":@"bluetooth",@"addresses":@[address],@"port":@(channelID)};
-    [self report];
     if (request) {
         if (!device.isPaired) {
             IOBluetoothDevicePair *pair=[IOBluetoothDevicePair pairWithDevice:device];pair.delegate=self;self.pairs[address]=pair;
@@ -198,7 +254,8 @@ static FTManager *manager;
     if (!self.enabled || self.pairs[device.addressString]!=sender) return;
     [self.pairs removeObjectForKey:device.addressString];
     if (error!=kIOReturnSuccess) {[self connectFailed:device.addressString error:errorText(error)];return;}
-    [device performSDPQuery:self uuids:@[serviceUUID()]];
+    IOReturn status=[device performSDPQuery:self];
+    if (status!=kIOReturnSuccess) [self connectFailed:device.addressString error:errorText(status)];
 }
 - (void)devicePairingUserConfirmationRequest:(id)sender numericValue:(BluetoothNumericValue)value {
     NSAlert *alert=[NSAlert new];alert.messageText=@"确认蓝牙配对";
@@ -226,7 +283,7 @@ void ft_bt_prepare(void) {
 void ft_bt_enable(bool enabled) {
     manager.lastError=nil;
     if (!enabled) {
-        manager.enabled=NO;manager.scanning=NO;
+        manager.enabled=NO;manager.scanning=NO;manager.discovery=nil;
         IOBluetoothDeviceInquiry *inquiry=manager.inquiry;
         manager.inquiry=nil;inquiry.delegate=nil;[inquiry stop];
         [manager.notification unregister];manager.notification=nil;
@@ -261,16 +318,21 @@ void ft_bt_enable(bool enabled) {
 void ft_bt_scan(void) {
     if (!manager.enabled || manager.scanning) return;
     manager.lastError=nil;[manager.devices removeAllObjects];
+    manager.discovery=[FTDiscovery new];
+    manager.discovery.owner=manager;
     manager.inquiry=[IOBluetoothDeviceInquiry inquiryWithDelegate:manager];
     manager.inquiry.inquiryLength=8;manager.inquiry.updateNewDeviceNames=NO;
     IOBluetoothDeviceInquiry *inquiry=manager.inquiry;
     manager.scanning=YES;
+    for (IOBluetoothDevice *device in [manager pairedDevices]) {
+        if (device.deviceClassMajor==1) [manager.discovery query:device];
+    }
     IOReturn result=inquiry ? [inquiry start] : kIOReturnNoResources;
     if (result!=kIOReturnSuccess) {
         [manager deviceInquiryComplete:inquiry error:result aborted:NO];
         return;
     }
-    // Some controllers keep scanning past inquiryLength. Stop before SDP.
+    // Some controllers keep scanning past inquiryLength. Bound the inquiry phase.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
         if (manager.inquiry!=inquiry || !manager.scanning) return;
         inquiry.delegate=nil;
@@ -284,7 +346,7 @@ void ft_bt_connect(const char *address,const char *request) {
     if (!manager.enabled) {emit(@{@"event":@"connectError",@"request":[NSString stringWithUTF8String:request],@"error":@"请先开启蓝牙模式"});return;}
     manager.connections[addr]=[NSString stringWithUTF8String:request];
     IOBluetoothDevice *device=[IOBluetoothDevice deviceWithAddressString:addr];
-    IOReturn status=[device performSDPQuery:manager uuids:@[serviceUUID()]];
+    IOReturn status=[device performSDPQuery:manager];
     if (status!=kIOReturnSuccess) [manager connectFailed:addr error:errorText(status)];
 }
 void ft_bt_cancel_connect(const char *request) {

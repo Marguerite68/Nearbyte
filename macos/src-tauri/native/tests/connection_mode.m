@@ -11,12 +11,27 @@
 
 @interface FTTestDevice : NSObject
 @property NSUInteger queries;
+@property (weak) id target;
 @end
 @implementation FTTestDevice
 - (IOReturn)performSDPQuery:(id)delegate uuids:(NSArray *)uuids {
+    // Filtered query accepted but never completed on the paired Windows peer.
+    return kIOReturnSuccess;
+}
+- (IOReturn)performSDPQuery:(id)delegate {
+    self.target=delegate;
     self.queries++;
     return kIOReturnSuccess;
 }
+@end
+
+@interface FTLivePeer : FTTestDevice
+@end
+@implementation FTLivePeer
+- (NSString *)addressString { return @"00:11:22:33:44:55"; }
+- (NSString *)name { return @"Test PC"; }
+- (id)getServiceRecordForUUID:(id)uuid { return self; }
+- (IOReturn)getRFCOMMChannelID:(BluetoothRFCOMMChannelID *)channel { *channel=4; return 0; }
 @end
 
 @interface FTTestInquiry : NSObject
@@ -77,15 +92,23 @@ int main(void) {
         }
         puts("PASS: a genuine active scan failure is still reported");
 
+        manager.discovery=[FTDiscovery new];
+        manager.discovery.owner=manager;
+        FTLivePeer *live=[FTLivePeer new];
         FTTestDevice *peer=[FTTestDevice new];
         FTTestInquiry *partial=[FTTestInquiry new];
         partial.results=@[peer];
         manager.inquiry=(id)partial;
         manager.scanning=YES;
         manager.lastError=nil;
+        [manager deviceInquiryDeviceFound:(id)partial device:(id)live];
+        [live.target sdpQueryComplete:(id)live status:0];
+        if (![snapshot[@"scanning"] boolValue] || [snapshot[@"devices"] count]!=1) return 1;
+        puts("PASS: verified peer visible before inquiry completes");
         [manager deviceInquiryComplete:(id)partial error:1 aborted:NO];
+        [peer.target sdpQueryComplete:(id)peer status:1];
         if (peer.queries!=1 || manager.lastError || manager.scanning) {
-            fprintf(stderr,"FAIL: partial scan dropped devices: %s\n",manager.lastError.UTF8String);
+            fputs("FAIL: no full service discovery for partial scan results\n",stderr);
             return 1;
         }
         before=reports;
@@ -93,11 +116,14 @@ int main(void) {
         if (reports!=before || peer.queries!=1) return 1;
         puts("PASS: partial results queried once despite duplicate completion");
 
+        manager.discovery=[FTDiscovery new];
+        manager.discovery.owner=manager;
         FTTestInquiry *empty=[FTTestInquiry new];
         ((FTTestManager *)manager).pairedDevices=@[peer];
         manager.inquiry=(id)empty;
         manager.scanning=YES;
         [manager deviceInquiryComplete:(id)empty error:1 aborted:NO];
+        [peer.target sdpQueryComplete:(id)peer status:1];
         if (peer.queries!=2 || manager.lastError || manager.scanning) return 1;
         puts("PASS: paired devices remain searchable after interrupted inquiry");
 

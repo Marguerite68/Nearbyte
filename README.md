@@ -4,6 +4,15 @@
 
 Windows 当前功能、各切片验证范围和启动步骤见 [Windows 开发说明](docs/WINDOWS.md)。Windows 蓝牙模式、经典蓝牙 SDP 发现及 RFCOMM 双向收发已接入，当前仍待带适配器的 Windows 与 Mac 实测。
 
+## 构建并启动
+
+在项目根目录首次运行 `npm ci` 安装依赖。以下命令使用当前工作区源码（含未提交修改），不自动拉取远端。已有实例运行时会等待你从应用菜单或托盘退出，构建成功后自动打开新版。
+
+| 系统 | 命令 | 启动文件 |
+| --- | --- | --- |
+| macOS | `npm run mac:start` | `macos/artifacts/FastTransfer.app` |
+| Windows | `npm run win:start` | `target/release/fasttransfer-windows.exe` |
+
 ## Windows 使用与打包
 
 在 Windows 开发环境运行 `npm run win:package`，产物位于 `windows/artifacts/`。双击 `FastTransfer_<版本>_x64-setup.exe` 按当前用户安装，或完整解压同版本的 `-portable.zip` 后运行 `FastTransfer.exe`，保留附带文件。安装包支持简体中文和英文，提供快捷方式与卸载入口；首次缺少 WebView2 时需要联网安装 Microsoft 运行时。当前安装包未配置代码签名。
