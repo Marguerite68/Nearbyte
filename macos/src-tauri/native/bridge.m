@@ -129,16 +129,25 @@ static FTManager *manager;
     emit(@{@"event":@"incoming",@"fd":@(fd)});
 }
 - (void)deviceInquiryDeviceFound:(IOBluetoothDeviceInquiry *)sender device:(IOBluetoothDevice *)device { /* SDP is deferred until the inquiry completes, as required by IOBluetooth. */ }
+- (NSArray *)pairedDevices { return [IOBluetoothDevice pairedDevices] ?: @[]; }
 - (void)deviceInquiryComplete:(IOBluetoothDeviceInquiry *)sender error:(IOReturn)error aborted:(BOOL)aborted {
     // stop can still deliver a queued completion after switching modes. An
     // earlier inquiry can also complete after a new Bluetooth scan starts.
-    if (!self.enabled || sender!=self.inquiry) return;
+    if (!self.enabled || !self.scanning || sender!=self.inquiry) return;
     self.scanning=NO;
-    if (error!=kIOReturnSuccess && !aborted) self.lastError=errorText(error);
-    if (error==kIOReturnSuccess && !aborted) {
+    self.inquiry=nil;
+    sender.delegate=nil;
+    if (!aborted) {
+        // A stopped inquiry can return 1 even after delivering usable results.
         NSMutableSet *found=[NSMutableSet setWithArray:sender.foundDevices?:@[]];
-        [found addObjectsFromArray:[IOBluetoothDevice pairedDevices]?:@[]];
-        for (IOBluetoothDevice *device in found) [device performSDPQuery:self uuids:@[serviceUUID()]];
+        [found addObjectsFromArray:[self pairedDevices]];
+        BOOL querying=NO;
+        for (IOBluetoothDevice *device in found) {
+            if ([device performSDPQuery:self uuids:@[serviceUUID()]]==kIOReturnSuccess) querying=YES;
+        }
+        if (error!=kIOReturnSuccess && !(error==1 && querying)) {
+            self.lastError=[NSString stringWithFormat:@"蓝牙扫描中断（0x%08x），请在系统蓝牙设置中配对后重试。",error];
+        }
     }
     [self report];
 }
@@ -254,8 +263,20 @@ void ft_bt_scan(void) {
     manager.lastError=nil;[manager.devices removeAllObjects];
     manager.inquiry=[IOBluetoothDeviceInquiry inquiryWithDelegate:manager];
     manager.inquiry.inquiryLength=8;manager.inquiry.updateNewDeviceNames=NO;
-    IOReturn result=[manager.inquiry start];manager.scanning=(result==kIOReturnSuccess);
-    if (result!=kIOReturnSuccess) manager.lastError=errorText(result);
+    IOBluetoothDeviceInquiry *inquiry=manager.inquiry;
+    manager.scanning=YES;
+    IOReturn result=inquiry ? [inquiry start] : kIOReturnNoResources;
+    if (result!=kIOReturnSuccess) {
+        [manager deviceInquiryComplete:inquiry error:result aborted:NO];
+        return;
+    }
+    // Some controllers keep scanning past inquiryLength. Stop before SDP.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if (manager.inquiry!=inquiry || !manager.scanning) return;
+        inquiry.delegate=nil;
+        IOReturn stopped=[inquiry stop];
+        [manager deviceInquiryComplete:inquiry error:stopped aborted:NO];
+    });
     [manager report];
 }
 void ft_bt_connect(const char *address,const char *request) {

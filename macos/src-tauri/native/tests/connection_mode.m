@@ -3,19 +3,31 @@
 // Replace only the hardware query; exercise the application's real mode switch
 // and inquiry-completion callback with a delayed system completion.
 @interface FTTestManager : FTManager
+@property NSArray *pairedDevices;
 @end
 @implementation FTTestManager
 - (BOOL)powered { return YES; }
 @end
 
+@interface FTTestDevice : NSObject
+@property NSUInteger queries;
+@end
+@implementation FTTestDevice
+- (IOReturn)performSDPQuery:(id)delegate uuids:(NSArray *)uuids {
+    self.queries++;
+    return kIOReturnSuccess;
+}
+@end
+
 @interface FTTestInquiry : NSObject
 @property (assign) id delegate;
+@property NSArray *results;
 - (IOReturn)stop;
 - (NSArray *)foundDevices;
 @end
 @implementation FTTestInquiry
 - (IOReturn)stop { return kIOReturnSuccess; }
-- (NSArray *)foundDevices { return @[]; }
+- (NSArray *)foundDevices { return self.results ?: @[]; }
 @end
 
 static NSDictionary *snapshot;
@@ -64,6 +76,30 @@ int main(void) {
             return 1;
         }
         puts("PASS: a genuine active scan failure is still reported");
+
+        FTTestDevice *peer=[FTTestDevice new];
+        FTTestInquiry *partial=[FTTestInquiry new];
+        partial.results=@[peer];
+        manager.inquiry=(id)partial;
+        manager.scanning=YES;
+        manager.lastError=nil;
+        [manager deviceInquiryComplete:(id)partial error:1 aborted:NO];
+        if (peer.queries!=1 || manager.lastError || manager.scanning) {
+            fprintf(stderr,"FAIL: partial scan dropped devices: %s\n",manager.lastError.UTF8String);
+            return 1;
+        }
+        before=reports;
+        [manager deviceInquiryComplete:(id)partial error:1 aborted:NO];
+        if (reports!=before || peer.queries!=1) return 1;
+        puts("PASS: partial results queried once despite duplicate completion");
+
+        FTTestInquiry *empty=[FTTestInquiry new];
+        ((FTTestManager *)manager).pairedDevices=@[peer];
+        manager.inquiry=(id)empty;
+        manager.scanning=YES;
+        [manager deviceInquiryComplete:(id)empty error:1 aborted:NO];
+        if (peer.queries!=2 || manager.lastError || manager.scanning) return 1;
+        puts("PASS: paired devices remain searchable after interrupted inquiry");
 
         ft_bt_enable(false);
         if (manager.inquiry || manager.lastError || manager.scanning ||
