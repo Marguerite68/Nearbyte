@@ -88,12 +88,25 @@ pub async fn refresh(
 }
 
 #[tauri::command]
-pub async fn send(engine: tauri::State<'_, Arc<Engine>>, device_id: String) -> CmdResult<String> {
+pub async fn send(
+    engine: tauri::State<'_, Arc<Engine>>,
+    bluetooth: tauri::State<'_, Arc<crate::bluetooth::BluetoothManager>>,
+    device_id: String,
+    bluetooth_confirmed: bool,
+) -> CmdResult<String> {
     let device = engine.device(&device_id).map_err(error)?;
-    if device.transport != "lan" {
-        return Err("当前 Windows 版本只支持局域网传输".into());
-    }
-    engine.start_send(device, None, false).await.map_err(error)
+    let connector = if device.transport == "bluetooth" {
+        if !bluetooth_confirmed {
+            return Err("请先确认蓝牙速度提示".into());
+        }
+        Some(bluetooth.connector(&device).map_err(error)?)
+    } else {
+        None
+    };
+    engine
+        .start_send(device, connector, bluetooth_confirmed)
+        .await
+        .map_err(error)
 }
 
 #[tauri::command]

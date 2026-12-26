@@ -73,6 +73,34 @@ fn open_radio() -> Result<Radio> {
     Ok(Radio(radio))
 }
 
+pub fn pair_device(address: u64) -> Result<()> {
+    let radio = open_radio()?;
+    let mut device = BLUETOOTH_DEVICE_INFO {
+        dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32,
+        ..Default::default()
+    };
+    device.Address.Anonymous.ullLong = address;
+    let result = unsafe { BluetoothGetDeviceInfo(radio.0, &mut device) };
+    ensure!(result == 0, "无法读取蓝牙设备，请重新搜索：{result}");
+    if device.fAuthenticated == 0 {
+        // 由 Windows 展示并处理配对确认，不自动应答配对码或替用户接受。
+        let result = unsafe {
+            BluetoothAuthenticateDeviceEx(
+                null_mut(),
+                radio.0,
+                &mut device,
+                std::ptr::null(),
+                MITMProtectionRequiredGeneralBonding,
+            )
+        };
+        ensure!(
+            result == 0,
+            "系统配对未完成，请确认两端配对提示后重试：{result}"
+        );
+    }
+    Ok(())
+}
+
 pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn()) -> Result<Vec<Device>> {
     let radio = open_radio()?;
     let _winsock = Winsock::start()?;

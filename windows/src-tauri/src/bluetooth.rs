@@ -1,4 +1,5 @@
 mod native;
+mod transport;
 
 use anyhow::{ensure, Result};
 use fasttransfer_core::{
@@ -115,6 +116,23 @@ impl BluetoothManager {
     pub fn stop(&self) {
         let token = self.selection.request(true).unwrap();
         self.publish(token, BluetoothStatus::default(), Some(vec![]));
+    }
+
+    pub fn connector(
+        &self,
+        device: &fasttransfer_core::Device,
+    ) -> Result<fasttransfer_core::protocol::Connector> {
+        let status = self.engine.snapshot().bluetooth;
+        ensure!(
+            status.enabled && status.powered,
+            "请先开启蓝牙模式并连接适配器"
+        );
+        let address = device
+            .addresses
+            .first()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("蓝牙设备地址无效，请重新搜索"))?;
+        Ok(Box::new(move || Box::pin(transport::connect(address))))
     }
 
     fn publish(
