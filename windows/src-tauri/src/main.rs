@@ -15,11 +15,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            lifecycle::show(app);
         }))
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
@@ -39,6 +35,8 @@ fn main() {
             commands::save_settings,
             commands::choose_download_dir,
             commands::revoke_trust,
+            commands::set_minimize_on_close,
+            commands::background,
         ])
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -48,13 +46,7 @@ fn main() {
                 &config_dir,
                 downloads_dir,
                 Arc::new(move |snapshot| {
-                    if !snapshot.requests.is_empty() {
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    lifecycle::show_new_request(&handle, &snapshot);
                     let _ = handle.emit("state-changed", snapshot);
                 }),
             )?;
@@ -65,6 +57,7 @@ fn main() {
 
             app.manage(lifecycle::ExitState::default());
             app.manage(engine.clone());
+            lifecycle::setup_tray(app)?;
             tauri::async_runtime::spawn(async move {
                 engine.start();
             });
@@ -73,7 +66,7 @@ fn main() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                lifecycle::quit(window.app_handle().clone());
+                lifecycle::close_window(window.app_handle());
             }
         })
         .build(tauri::generate_context!())
@@ -86,7 +79,9 @@ fn main() {
                     .load(std::sync::atomic::Ordering::SeqCst)
                 {
                     api.prevent_exit();
-                    lifecycle::quit(app.clone());
+                    if !lifecycle::is_background(app) {
+                        lifecycle::quit(app.clone());
+                    }
                 }
             }
         });

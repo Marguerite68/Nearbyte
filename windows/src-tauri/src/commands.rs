@@ -22,6 +22,7 @@ pub fn desktop_capabilities() -> Vec<&'static str> {
         "fileDrop",
         "clipboard",
         "clipboardImage",
+        "background",
     ]
 }
 
@@ -109,6 +110,16 @@ pub fn save_settings(
 #[tauri::command]
 pub fn revoke_trust(engine: tauri::State<Arc<Engine>>, id: String) -> CmdResult<()> {
     engine.revoke_trust(&id).map_err(error)
+}
+
+#[tauri::command]
+pub fn set_minimize_on_close(engine: tauri::State<Arc<Engine>>, enabled: bool) -> CmdResult<()> {
+    engine.set_minimize_on_close(enabled).map_err(error)
+}
+
+#[tauri::command]
+pub async fn background(app: tauri::AppHandle) -> CmdResult<()> {
+    crate::lifecycle::enter_background(&app).map_err(error)
 }
 
 #[tauri::command]
