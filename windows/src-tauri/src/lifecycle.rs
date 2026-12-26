@@ -171,10 +171,13 @@ fn shutdown(app: tauri::AppHandle) {
         .quitting
         .store(true, Ordering::SeqCst);
     let engine = app.state::<Arc<Engine>>().inner().clone();
-    app.state::<Arc<crate::bluetooth::BluetoothManager>>()
-        .stop();
+    let bluetooth = app
+        .state::<Arc<crate::bluetooth::BluetoothManager>>()
+        .inner()
+        .clone();
     engine.cancel_all();
     tauri::async_runtime::spawn(async move {
+        bluetooth.shutdown().await;
         // 等待任务释放临时文件，再结束进程。
         while engine.busy() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;

@@ -101,13 +101,13 @@ pub fn pair_device(address: u64) -> Result<()> {
     Ok(())
 }
 
-pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn()) -> Result<Vec<Device>> {
+pub fn scan(is_current: impl Fn() -> bool, ready: impl Fn() -> Result<()>) -> Result<Vec<Device>> {
     let radio = open_radio()?;
     let _winsock = Winsock::start()?;
     if !is_current() {
         return Ok(vec![]);
     }
-    ready();
+    ready()?;
     let parameters = BLUETOOTH_DEVICE_SEARCH_PARAMS {
         dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
         fReturnAuthenticated: 1,
@@ -184,10 +184,23 @@ pub fn format_address(address: u64) -> String {
 
 pub fn service_channel(address: u64) -> Result<Option<u16>> {
     let mut uuid = SERVICE_UUID;
-    let mut context: Vec<u16> = format!("({})", format_address(address))
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+    let peer = SOCKADDR_BTH {
+        addressFamily: AF_BTH,
+        btAddr: address,
+        ..Default::default()
+    };
+    let mut context = vec![0u16; 128];
+    let mut context_length = context.len() as u32;
+    let formatted = unsafe {
+        WSAAddressToStringW(
+            (&peer as *const SOCKADDR_BTH).cast(),
+            size_of::<SOCKADDR_BTH>() as u32,
+            std::ptr::null(),
+            context.as_mut_ptr(),
+            &mut context_length,
+        )
+    };
+    ensure!(formatted == 0, "蓝牙 SDP 查询地址转换失败");
     let query = WSAQUERYSETW {
         dwSize: size_of::<WSAQUERYSETW>() as u32,
         lpServiceClassId: &mut uuid,
@@ -246,7 +259,12 @@ fn parse_service_channel(buffer: &[u64], length: usize, address: u64) -> Result<
         return Ok(None);
     }
     let socket = read_record::<CSADDR_INFO>(buffer, length, query.lpcsaBuffer)?;
-    let remote = socket.RemoteAddr;
+    // Windows SDP 将远端服务端点放在 LocalAddr；兼容返回 RemoteAddr 的提供者。
+    let remote = if socket.LocalAddr.lpSockaddr.is_null() {
+        socket.RemoteAddr
+    } else {
+        socket.LocalAddr
+    };
     ensure!(
         !remote.lpSockaddr.is_null()
             && remote.iSockaddrLength as usize >= size_of::<SOCKADDR_BTH>(),
@@ -298,6 +316,14 @@ mod tests {
                 serviceClassId: SERVICE_UUID,
                 port: 17,
             });
+        }
+        assert_eq!(
+            parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),
+            Some(17)
+        );
+        unsafe {
+            (*socket).LocalAddr = (*socket).RemoteAddr;
+            (*socket).RemoteAddr.lpSockaddr = std::ptr::null_mut();
         }
         assert_eq!(
             parse_service_channel(&buffer, 2048, 0x112233445566).unwrap(),

@@ -59,7 +59,6 @@ impl Socket {
         Ok(socket)
     }
 
-    #[cfg(test)]
     pub fn from_handle(handle: SOCKET) -> Result<Self> {
         let winsock = Winsock::start();
         if winsock.is_err() {
@@ -337,6 +336,9 @@ impl AsyncRead for SocketStream {
         context: &mut TaskContext<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if buffer.remaining() == 0 {
+            return Poll::Ready(Ok(()));
+        }
         let before = buffer.filled().len();
         let result = Pin::new(&mut self.inner).poll_read(context, buffer);
         if matches!(result, Poll::Ready(Ok(()))) && buffer.filled().len() == before {

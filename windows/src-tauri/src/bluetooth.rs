@@ -1,4 +1,5 @@
 mod native;
+mod server;
 mod transport;
 
 use anyhow::{ensure, Result};
@@ -6,12 +7,16 @@ use fasttransfer_core::{
     connection_mode::{ConnectionSelection, SelectionToken},
     BluetoothStatus, Engine,
 };
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 pub struct BluetoothManager {
     engine: Arc<Engine>,
     selection: Arc<ConnectionSelection>,
     scanning: tokio::sync::Mutex<()>,
+    server: Mutex<Option<server::Server>>,
 }
 
 impl BluetoothManager {
@@ -20,6 +25,7 @@ impl BluetoothManager {
             engine,
             selection: Arc::new(ConnectionSelection::default()),
             scanning: tokio::sync::Mutex::new(()),
+            server: Mutex::new(None),
         })
     }
 
@@ -32,6 +38,7 @@ impl BluetoothManager {
             return Ok(());
         };
         if !enabled {
+            self.stop_server().await;
             self.publish(token, BluetoothStatus::default(), Some(vec![]));
             return Ok(());
         }
@@ -64,6 +71,7 @@ impl BluetoothManager {
             native::scan(
                 || manager.selection.is_current(token),
                 || {
+                    manager.ensure_server(token)?;
                     manager.publish(
                         token,
                         BluetoothStatus {
@@ -74,6 +82,7 @@ impl BluetoothManager {
                         },
                         None,
                     );
+                    Ok(())
                 },
             )
         })
@@ -82,6 +91,16 @@ impl BluetoothManager {
         if !self.selection.is_current(token) {
             return Ok(());
         }
+        let result = result.and_then(|devices| {
+            let stopped = self
+                .server
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|server| server.is_finished());
+            ensure!(!stopped, "蓝牙接收服务未运行，请重新搜索");
+            Ok(devices)
+        });
         match result {
             Ok(devices) => {
                 self.publish(
@@ -97,6 +116,7 @@ impl BluetoothManager {
                 Ok(())
             }
             Err(error) => {
+                self.stop_server().await;
                 let powered = self.engine.snapshot().bluetooth.powered;
                 self.publish(
                     token,
@@ -113,9 +133,62 @@ impl BluetoothManager {
         }
     }
 
-    pub fn stop(&self) {
+    pub async fn shutdown(&self) {
         let token = self.selection.request(true).unwrap();
+        self.stop_server().await;
         self.publish(token, BluetoothStatus::default(), Some(vec![]));
+    }
+
+    async fn stop_server(&self) {
+        let server = self.server.lock().unwrap().take();
+        if let Some(server) = server {
+            server.shutdown().await;
+        }
+    }
+
+    fn ensure_server(self: &Arc<Self>, token: SelectionToken) -> Result<()> {
+        {
+            let mut server = self.server.lock().unwrap();
+            if server.as_ref().is_some_and(|server| !server.is_finished()) {
+                return Ok(());
+            }
+            server.take();
+        }
+        let weak_incoming = Arc::downgrade(self);
+        let weak_failure = Arc::downgrade(self);
+        let mut server = Some(server::Server::start(
+            Arc::new(move |stream, source, cancelled| {
+                if let Some(manager) = weak_incoming.upgrade() {
+                    let server = manager.server.lock().unwrap();
+                    if server
+                        .as_ref()
+                        .is_some_and(|server| server.matches(&source))
+                        && !source.load(Ordering::SeqCst)
+                    {
+                        manager.engine.accept_stream(stream, "bluetooth".into());
+                        return;
+                    }
+                }
+                cancelled.store(true, Ordering::SeqCst);
+            }),
+            Arc::new(move |error, source| {
+                if let Some(manager) = weak_failure.upgrade() {
+                    manager.report_server_failure(error, &source);
+                }
+            }),
+        )?);
+        self.selection
+            .apply_if_current(token, || *self.server.lock().unwrap() = server.take());
+        Ok(())
+    }
+
+    fn report_server_failure(&self, error: String, source: &Arc<AtomicBool>) {
+        let server = self.server.lock().unwrap();
+        if server.as_ref().is_some_and(|server| server.matches(source)) {
+            let mut status = self.engine.snapshot().bluetooth;
+            status.error = Some(error);
+            self.engine.set_bluetooth(status, None);
+        }
     }
 
     pub fn connector(

@@ -1,5 +1,5 @@
 #[cfg(windows)]
-mod socket;
+pub(super) mod socket;
 #[cfg(windows)]
 pub use socket::connect;
 
