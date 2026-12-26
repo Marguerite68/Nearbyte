@@ -519,6 +519,7 @@ impl Engine {
             let e = engine.clone();
             let t = task_id.clone();
             let c = token.clone();
+            let sent_items = items.clone();
             let prepared = tokio::task::spawn_blocking(move || {
                 let mut last = std::time::Instant::now();
                 files::prepare(&items, &c, |bytes, total| {
@@ -540,6 +541,15 @@ impl Engine {
                 Ok(Err(e)) => Err(e),
                 Err(e) => Err(e.into()),
             };
+            if result.is_ok() {
+                let mut data = engine.data.lock().unwrap();
+                data.queue
+                    .retain(|item| !sent_items.iter().any(|sent| sent.id == item.id));
+                engine.replace_queue_undo(&mut data, None);
+                for item in sent_items.iter().filter(|item| item.temporary) {
+                    let _ = std::fs::remove_file(&item.path);
+                }
+            }
             engine.finish(&task_id, result);
         });
         Ok(id)

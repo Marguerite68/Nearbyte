@@ -589,7 +589,7 @@ async fn tls_transfer_requires_approval_then_reuses_verified_trust_and_avoids_co
     let source = a.path().join("sample.bin");
     let content = vec![0x5au8; 2 * 1024 * 1024 + 19];
     std::fs::write(&source, &content).unwrap();
-    sender.add_paths(vec![source], false).await.unwrap();
+    sender.add_paths(vec![source.clone()], false).await.unwrap();
     let (device, connector) = channel(&receiver, &receiver.identity.id);
     let id = sender
         .start_send(device, Some(connector), false)
@@ -619,6 +619,8 @@ async fn tls_transfer_requires_approval_then_reuses_verified_trust_and_avoids_co
         engine(b.path(), "重启").snapshot().settings.trusted_devices[0].id,
         sender.identity.id
     );
+    assert!(sender.snapshot().queue.is_empty());
+    sender.add_paths(vec![source], false).await.unwrap();
     let (device, connector) = channel(&receiver, &receiver.identity.id);
     sender
         .start_send(device, Some(connector), false)
@@ -658,6 +660,7 @@ async fn rejection_and_identity_mismatch_create_no_received_files() {
         .unwrap();
     until(|| !sender.busy() && !receiver.busy()).await;
     assert_eq!(sender.snapshot().transfers.last().unwrap().phase, "failed");
+    assert_eq!(sender.snapshot().queue.len(), 1);
     assert!(!b.path().join("downloads").exists());
     let (device, connector) = channel(&receiver, &"0".repeat(64));
     sender
