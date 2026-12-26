@@ -253,3 +253,5 @@ h1 { font-size:var(--text-title); font-weight:var(--weight-heavy); line-height:1
 .info-hint-content code { font-size:inherit; }
 
 .transport-icon { display:inline-flex; vertical-align:middle; margin-left:4px; }
+
+.bluetooth-name-note { margin-top:8px; color:var(--color-ink-3); font-size:var(--text-label); overflow-wrap:anywhere; }

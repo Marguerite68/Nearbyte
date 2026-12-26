@@ -74,6 +74,7 @@ pub struct ReceiveRequest {
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BluetoothStatus {
+    pub local_name: Option<String>,
     pub enabled: bool,
     pub powered: bool,
     pub scanning: bool,

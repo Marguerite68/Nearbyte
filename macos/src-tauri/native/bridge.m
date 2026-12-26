@@ -163,7 +163,7 @@ static FTManager *manager;
 }
 - (BOOL)powered { return [IOBluetoothHostController defaultController].powerState==kBluetoothHCIPowerStateON; }
 - (void)report {
-    emit(@{@"event":@"status",@"enabled":@(self.enabled),@"powered":@([self powered]),@"scanning":@(self.scanning),@"error":self.lastError?:[NSNull null],@"devices":self.devices.allValues});
+    emit(@{@"event":@"status",@"localName":[IOBluetoothHostController defaultController].nameAsString?:[NSNull null],@"enabled":@(self.enabled),@"powered":@([self powered]),@"scanning":@(self.scanning),@"error":self.lastError?:[NSNull null],@"devices":self.devices.allValues});
 }
 - (void)channelOpened:(IOBluetoothUserNotification *)notification channel:(IOBluetoothRFCOMMChannel *)channel {
     if (!self.enabled || self.tunnels.count>=4) { [channel closeChannel];return; }
@@ -384,3 +384,10 @@ void ft_reveal(const char *path) {
     else [NSWorkspace.sharedWorkspace openURL:url];
 }
 void ft_bluetooth_settings(void) { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Bluetooth"]]; }
+
+char *ft_bt_local_name(void) {
+    @autoreleasepool {
+        NSString *name=[IOBluetoothHostController defaultController].nameAsString;
+        return name.length ? strdup(name.UTF8String) : NULL;
+    }
+}

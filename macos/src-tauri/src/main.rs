@@ -329,6 +329,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .invoke_handler(tauri::generate_handler![
             desktop_capabilities,
+            bluetooth_local_name,
             snapshot,
             add_paths,
             choose_items,
@@ -467,3 +468,6 @@ static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::
 fn tauri_app_handle() -> Option<tauri::AppHandle> {
     APP_HANDLE.get().cloned()
 }
+
+#[tauri::command]
+fn bluetooth_local_name() -> Option<String> { native::local_name() }

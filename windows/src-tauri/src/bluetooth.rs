@@ -79,6 +79,7 @@ impl BluetoothManager {
                             powered: true,
                             scanning: true,
                             error: None,
+                            ..Default::default()
                         },
                         None,
                     );
@@ -92,6 +93,7 @@ impl BluetoothManager {
                             powered: true,
                             scanning: true,
                             error: None,
+                            ..Default::default()
                         },
                         Some(devices.to_vec()),
                     )
@@ -122,6 +124,7 @@ impl BluetoothManager {
                         powered: true,
                         scanning: false,
                         error: None,
+                        ..Default::default()
                     },
                     Some(devices),
                 );
@@ -137,6 +140,7 @@ impl BluetoothManager {
                         powered,
                         scanning: false,
                         error: Some(error.to_string()),
+                        ..Default::default()
                     },
                     Some(vec![]),
                 );
@@ -223,10 +227,15 @@ impl BluetoothManager {
     fn publish(
         &self,
         token: SelectionToken,
-        status: BluetoothStatus,
+        mut status: BluetoothStatus,
         devices: Option<Vec<fasttransfer_core::Device>>,
     ) {
+        if status.enabled {
+            status.local_name = native::local_name();
+        }
         self.selection
             .apply_if_current(token, || self.engine.set_bluetooth(status, devices));
     }
 }
+
+pub fn local_name() -> Option<String> { native::local_name() }

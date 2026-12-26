@@ -39,6 +39,7 @@ export default function App() {
   const [slowConfirm,setSlowConfirm]=useState(false);
   const [trust,setTrust]=useState(false);
   const [name,setName]=useState('');
+  const [bluetoothName,setBluetoothName]=useState<string|null>(null);
   const [dir,setDir]=useState('');
   const [ready,setReady]=useState(false);
   const [capabilities,setCapabilities]=useState<DesktopCapability[]>([]);
@@ -147,6 +148,14 @@ export default function App() {
   const running=state.transfers.filter(active);
   const completed=state.transfers.filter(t=>t.phase==='completed');
   const recentTasks=[...running,...state.transfers.filter(t=>!active(t)).slice(-2).reverse()];
+  useEffect(()=>{
+    if(!ready||!canBluetooth)return;
+    let stopped=false;
+    invoke<string|null>('bluetooth_local_name').then(name=>{if(!stopped)setBluetoothName(name);}).catch(()=>{});
+    return()=>{stopped=true;};
+  },[ready,canBluetooth,page,state.bluetooth.enabled]);
+  const localBluetoothName = state.bluetooth.localName || bluetoothName;
+  const localDeviceName = state.bluetooth.enabled ? (localBluetoothName || '本机蓝牙设备') : state.settings.deviceName;
   let localStatus = '桌面应用预览';
   if (ready) {
     localStatus = canTransfer ? '已就绪，可接收文件' : `${state.platform} · 本机`;
@@ -280,7 +289,7 @@ export default function App() {
         </>}
 
         {page==='settings'&&<div className="settings-workspace"><aside className="identity-panel"><span className="device-emblem"><Laptop size={38}/></span><h2>{state.settings.deviceName}</h2><p><i className={ready?'online':''}/>{localStatus}</p><div className="identity-details"><InfoHint label="本机身份指纹"><code>{state.identity?fingerprint(state.identity):'打开桌面应用后显示'}</code></InfoHint></div><span className="version">FastTransfer · v0.1.0</span></aside><div className="settings-sections">
-          <section className="settings-section"><div className="section-title"><h2>设备与接收</h2></div><label className="setting-label">设备名称</label><Input classNames={{inputWrapper:'ft-input-shell',input:'ft-input'}} aria-label="设备名称" value={name} onValueChange={setName} maxLength={48} variant="flat" isReadOnly={!canConfigure}/><label className="setting-label">接收位置</label><div className="path-input"><Input classNames={{inputWrapper:'ft-input-shell',input:'ft-input'}} aria-label="文件保存位置" value={dir} onValueChange={setDir} variant="flat" isReadOnly={!canConfigure}/><Button variant="bordered" isDisabled={!canConfigure} onPress={async()=>{const path=await call<string|null>('choose_download_dir');if(path)setDir(path);}}>更改</Button></div><div className="settings-bottom"><span className="subtle">{dirty?'有未保存的更改':''}</span><Button color="primary" isLoading={action} isDisabled={!ready||!canConfigure||!dirty} onPress={()=>void save()}>保存<kbd>{shortcut('⌘S')}</kbd></Button></div></section>
+          <section className="settings-section"><div className="section-title"><h2>设备与接收</h2></div><label className="setting-label">设备名称</label><Input classNames={{inputWrapper:'ft-input-shell',input:'ft-input'}} aria-label="设备名称" value={name} onValueChange={setName} maxLength={48} variant="flat" isReadOnly={!canConfigure}/><p className="bluetooth-name-note">蓝牙模式下可被发现为：{localBluetoothName || '暂时无法获取'}</p><label className="setting-label">接收位置</label><div className="path-input"><Input classNames={{inputWrapper:'ft-input-shell',input:'ft-input'}} aria-label="文件保存位置" value={dir} onValueChange={setDir} variant="flat" isReadOnly={!canConfigure}/><Button variant="bordered" isDisabled={!canConfigure} onPress={async()=>{const path=await call<string|null>('choose_download_dir');if(path)setDir(path);}}>更改</Button></div><div className="settings-bottom"><span className="subtle">{dirty?'有未保存的更改':''}</span><Button color="primary" isLoading={action} isDisabled={!ready||!canConfigure||!dirty} onPress={()=>void save()}>保存<kbd>{shortcut('⌘S')}</kbd></Button></div></section>
           <section className="settings-section"><div className="setting-row"><strong>关闭后在{backgroundLocation}接收</strong><Switch classNames={{wrapper:'ft-switch-track',thumb:'ft-switch-thumb'}} size="sm" aria-label="关闭窗口后最小化" isDisabled={!ready||!canBackground||switchBusy} isSelected={state.settings.minimizeOnClose} onValueChange={enabled=>void toggleBackground(enabled)}/></div></section>
           <section className="settings-section"><div className="section-title"><h2>信任的设备</h2><span className="subtle">{state.settings.trustedDevices.length}</span></div>{state.settings.trustedDevices.length?state.settings.trustedDevices.map(device=><div className="trusted-row" key={device.id}><span className="device-art"><Laptop size={21}/></span><div><strong>{device.name}</strong><div className="trust-details"><InfoHint label="身份指纹"><code>{fingerprint(device.id)}</code></InfoHint></div></div><Button variant="light" color="danger" onPress={()=>void call('revoke_trust',{id:device.id})}>撤销信任</Button></div>):<div className="no-trust">尚无信任设备</div>}<div className="help-details"><InfoHint label="关于信任">信任后，对方可在程序运行时自动发送文件。设备身份可通过两端指纹核对，与系统蓝牙配对分别管理。</InfoHint></div></section>
         </div></div>}
@@ -288,7 +297,7 @@ export default function App() {
     </main>
 
     {page==='send'&&<section className="send-dock" aria-label="发送操作"><div className="dock-summary"><strong>{queue.length?`${queue.length} 个项目`:'待发送'}</strong>{queue.length>0&&<span>{bytes(total)}{needsZip?' · ZIP':''}</span>}</div><Button variant="bordered" className="destination-button" aria-label="选择接收设备" isDisabled={!ready||!canTransfer} startContent={<Laptop size={17}/>} endContent={<ChevronDown size={14}/>} onPress={()=>setDevicesOpen(true)}>{target?.name||'选择设备'}</Button><Button color="primary" className="send-button" aria-label={sending?'正在发送':'发送文件'} isDisabled={!canTransfer||!target||!queue.length||sending||action||queueBusy} isLoading={action} onPress={submit}>{sending?'发送中':'发送'}<ArrowUpRight size={19}/><kbd>{shortcut('⌘↵')}</kbd></Button></section>}
-    <footer className="app-footer"><div className="local-device"><Laptop size={17}/><span><strong>{state.settings.deviceName}</strong><small><i className={ready?'online':''}/>{localStatus}</small></span></div><button className="background-button" disabled={!canBackground} title={`${backgroundLocation}继续接收`} aria-label={`${backgroundLocation}继续接收`} onClick={()=>void call('background')}><Menu size={17}/></button></footer>
+    <footer className="app-footer"><div className="local-device"><Laptop size={17}/><span><strong>{localDeviceName}</strong><small><i className={ready?'online':''}/>{localStatus}</small></span></div><button className="background-button" disabled={!canBackground} title={`${backgroundLocation}继续接收`} aria-label={`${backgroundLocation}继续接收`} onClick={()=>void call('background')}><Menu size={17}/></button></footer>
     <div className={`navigation-fade ${page==='send'?'send-fade':''}`}/>
     <nav className="tab-capsule" aria-label="主导航">{([{id:'send',label:'发送与接收',icon:Send},{id:'history',label:'传输记录',icon:History},{id:'settings',label:'设置',icon:SettingsIcon}] as const).map(item=><button key={item.id} aria-current={page===item.id?'page':undefined} title={`${item.label} ${shortcut(`⌘${item.id==='send'?'1':item.id==='history'?'2':'3'}`)}`} className={page===item.id?'selected':''} onClick={()=>navigate(item.id)}><item.icon size={18}/><span>{item.label}</span>{item.id==='history'&&running.length>0&&<b>{running.length}</b>}</button>)}</nav>
 

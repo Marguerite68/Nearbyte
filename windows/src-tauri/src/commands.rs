@@ -234,3 +234,6 @@ pub fn reveal(engine: tauri::State<Arc<Engine>>, task_id: Option<String>) -> Cmd
         .map_err(error)?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn bluetooth_local_name() -> Option<String> { crate::bluetooth::local_name() }

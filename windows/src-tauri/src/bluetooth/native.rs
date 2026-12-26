@@ -1,7 +1,10 @@
 #[cfg(windows)]
 pub(super) mod windows;
 #[cfg(windows)]
-pub use windows::scan;
+pub use windows::{scan, local_name};
+
+#[cfg(not(windows))]
+pub fn local_name() -> Option<String> { None }
 
 #[cfg(not(windows))]
 pub fn scan(

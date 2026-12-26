@@ -12,6 +12,7 @@ use tokio::sync::oneshot;
 unsafe extern "C" {
     fn ft_init(callback: extern "C" fn(*const libc::c_char));
     fn ft_bt_prepare();
+    fn ft_bt_local_name() -> *mut libc::c_char;
     fn ft_bt_enable(enabled: bool);
     fn ft_bt_scan();
     fn ft_bt_connect(address: *const libc::c_char, request: *const libc::c_char);
@@ -36,6 +37,7 @@ extern "C" fn event(json: *const libc::c_char) {
         match value["event"].as_str().unwrap_or_default() {
             "status" => {
                 let status = BluetoothStatus {
+                    local_name: value["localName"].as_str().map(str::to_owned),
                     enabled: value["enabled"].as_bool().unwrap_or(false),
                     powered: value["powered"].as_bool().unwrap_or(false),
                     scanning: value["scanning"].as_bool().unwrap_or(false),
@@ -203,4 +205,14 @@ fn rand_id() -> u64 {
     std::collections::hash_map::RandomState::new()
         .build_hasher()
         .finish()
+}
+
+pub fn local_name() -> Option<String> {
+    unsafe {
+        let value = ft_bt_local_name();
+        if value.is_null() { return None; }
+        let name = CStr::from_ptr(value).to_string_lossy().into_owned();
+        ft_free(value);
+        Some(name)
+    }
 }

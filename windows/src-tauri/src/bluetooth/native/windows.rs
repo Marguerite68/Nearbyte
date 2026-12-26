@@ -73,6 +73,20 @@ fn open_radio() -> Result<Radio> {
     Ok(Radio(radio))
 }
 
+pub fn local_name() -> Option<String> {
+    let radio = open_radio().ok()?;
+    let mut info = BLUETOOTH_RADIO_INFO {
+        dwSize: size_of::<BLUETOOTH_RADIO_INFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { BluetoothGetRadioInfo(radio.0, &mut info) } != 0 {
+        return None;
+    }
+    let end = info.szName.iter().position(|&c| c == 0).unwrap_or(info.szName.len());
+    let name = String::from_utf16_lossy(&info.szName[..end]);
+    (!name.trim().is_empty()).then_some(name)
+}
+
 pub fn pair_device(address: u64) -> Result<()> {
     let radio = open_radio()?;
     let mut device = BLUETOOTH_DEVICE_INFO {

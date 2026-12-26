@@ -21,6 +21,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             commands::desktop_capabilities,
+            commands::bluetooth_local_name,
             commands::choose_items,
             commands::add_paths,
             commands::paste,
