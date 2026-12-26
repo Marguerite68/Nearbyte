@@ -8,6 +8,7 @@
     "mac:build": "node scripts/tauri.mjs build",
     "win:dev": "node scripts/windows.mjs dev",
     "win:build": "node scripts/windows.mjs build --no-bundle",
+    "win:package": "node scripts/package-windows.mjs",
     "test:core": "node scripts/cargo.mjs test -p fasttransfer-core",
     "test:bluetooth": "node scripts/test-bluetooth.mjs",
     "licenses": "node scripts/licenses.mjs"

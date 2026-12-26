@@ -1,10 +1,10 @@
 # Windows 局域网文件传输
 
-当前已实现第 1 至第 10 个切片。Windows Tauri 壳复用共享 React 页面和 Rust 核心，接入局域网收发、接收设置、设备信任、ZIP、文件与图片输入、托盘后台接收，以及经典蓝牙发现和 RFCOMM 收发。真实蓝牙发现、配对和 Mac 双向互传仍待硬件验收，具体已验证范围见各切片记录。
+当前已实现第 1 至第 11 个切片的代码。Windows Tauri 壳复用共享 React 页面和 Rust 核心，接入局域网收发、接收设置、设备信任、ZIP、文件与图片输入、托盘后台接收、经典蓝牙发现和 RFCOMM 收发，以及 NSIS 安装交付。真实蓝牙发现、配对和 Mac 双向互传仍待硬件验收，具体已验证范围见各切片记录。
 
 ## 开发与构建
 
-开发目标为 Windows 10 / 11。按 [Tauri Windows 前置要求](https://v2.tauri.app/start/prerequisites/)安装 Node.js、Rust stable MSVC 工具链、Microsoft C++ Build Tools（C++ 桌面开发及 Windows SDK）和 WebView2。当前切片不生成安装包，也不会补装 WebView2。
+开发目标为 Windows 10 / 11。按 [Tauri Windows 前置要求](https://v2.tauri.app/start/prerequisites/)安装 Node.js、Rust stable MSVC 工具链、Microsoft C++ Build Tools（C++ 桌面开发及 Windows SDK）和 WebView2。`win:build` 生成便携 EXE，`win:package` 另行生成 NSIS 安装包。
 
 在仓库根目录运行：
 
@@ -20,6 +20,18 @@ npm run win:build
 ```
 
 默认产物为 `target/release/fasttransfer-windows.exe`。显式传入 `--target` 时产物位于对应目标目录。依赖安装和首次构建需要网络，已构建程序的启动和身份加载不依赖互联网。
+
+生成发布安装包：
+
+```powershell
+npm run win:package -- -- --locked --offline
+```
+
+这里 `--offline` 约束 Cargo 使用本地缓存；首次生成安装包仍需联网获取 NSIS 工具。打包工具缓存于项目 `target/.tauri/`，不安装到系统。单独的 `tauri.bundle.conf.json` 启用 NSIS，不改变日常开发与便携构建。
+
+脚本先按当前 Windows 工具链目标生成依赖声明，再构建并将安装包、完整便携 ZIP、便携 `FastTransfer.exe`、许可证声明和 `SHA256SUMS.txt` 复制到 `windows/artifacts/`。便携 ZIP 使用 Windows 自带的 `tar.exe` 生成，包含 EXE、所需的 `WebView2Loader.dll`、说明与声明；不要只复制 EXE。可通过 `--target x86_64-pc-windows-msvc` 指定目标；需要提前安装该 Rust target 和对应编译工具。生成的声明暂存于 `windows/generated-legal/`，不覆盖 Mac 的声明，也不为 Windows 打包下载其他平台的 Cargo 依赖。
+
+安装包提供简体中文与英文，按当前用户安装，创建快捷方式和卸载入口，不要求程序以管理员身份运行。若未安装 WebView2，安装器会联网下载 Microsoft 引导程序；已安装时复用系统运行时，行为参照 [Tauri Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。当前未配置代码签名，不能视为已完成正式发布签名的版本。
 
 脚本优先使用项目 `.toolchain/` 内的 Rust 工具链，否则使用 PATH 中的 Rust；不会修改全局 PATH 或全局工具链。Node 脚本通过平台路径分隔符和 CLI 的 JavaScript 入口启动工具，支持 Windows 路径和带空格的安装位置。
 
@@ -130,3 +142,11 @@ Mac 端需要在 macOS 上回归构建及启动。当前本机验证使用 Windo
 - 45 项常规测试通过，另 1 项 mDNS 测试默认跳过。新增测试用本机 TCP 监听套接字运行同一原生 accept 与读写桥，覆盖蓝牙传输标签下的接收、拒绝、取消、断开后重连、最终文件字节一致、关闭监听和 4 条未验证连接上限。
 - 按 Windows 文档修正 SDP 服务端点优先从 `LocalAddr` 读取，并保留另一提供者字段的兼容；测试同时覆盖两种返回形式。SDP 查询上下文改由 `WSAAddressToStringW` 生成。
 - Rust 格式、Clippy（包含测试并禁止警告）、前端发布构建与 Windows 调试 EXE 构建通过。真正的服务发布/撤销、Mac 到 Windows 的配对与无线接收，以及无线断开后的重连仍待实机验收。
+
+## 第 11 切片交付与验证范围
+
+- 在本机 GNU 工具链完成优化发布构建，生成 x64 NSIS 安装包（约 3.55 MiB）及完整便携 ZIP（约 4.23 MiB）。核对 EXE 的动态依赖后补齐 GNU 构建需要的 `WebView2Loader.dll`；声明文件、使用说明和外部 SHA256 清单均已生成，清单所列 7 个文件全部通过核验。
+- Windows 10 使用本项目测试目录完成当前用户静默安装、同版本覆盖安装、启动、后台接收入口、重建窗口及卸载。安装后的主程序与发布 EXE 仅有 Tauri 正常写入的 NSIS 打包类型标记不同，其余字节一致；DLL、声明和卸载程序均存在。覆盖安装与卸载后，原身份及设置文件 SHA256 保持不变，测试安装目录和卸载注册项已移除。验收使用 `/NS` 避免创建测试快捷方式，快捷方式生成脚本已检查，实际点击仍待人工补验。
+- 解压完整便携 ZIP 后，桌面启动、共享页面加载和默认关闭退出通过。安装版与便携版均复用原身份、设置和历史；未写入开机自启。
+- 优化发布版空闲约 5 秒采样：窗口态共 7 个应用及 WebView 进程，工作集求和约 380.73 MiB，私有提交约 326.62 MiB，CPU 约单核 4.0%；销毁窗口进入后台后仅 1 个进程，工作集约 33.82 MiB，私有提交约 61.21 MiB，CPU 样本约 0%。工作集求和可能重复计算共享页，这只是本机短时样本，不代表所有设备表现。
+- 45 项常规测试、Clippy、Rust 格式与前端发布构建通过；打包脚本语法和实际发布流程通过。MSVC、Windows 11、缺少 WebView2 的安装环境、真实 Mac/Windows 局域网与蓝牙互传、无线配对和两个系统的发布版资源对比仍待实机验收；当前产物没有代码签名。

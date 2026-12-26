@@ -8,6 +8,7 @@ macos/artifacts/
 macos/src-tauri/gen/
 windows/src-tauri/gen/
 windows/artifacts/
+windows/generated-legal/
 .env
 .env.*
 !.env.example
