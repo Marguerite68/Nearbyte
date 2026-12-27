@@ -21,19 +21,33 @@ npm run win:build
 
 默认产物为 `target/release/fasttransfer-windows.exe`。显式传入 `--target` 时产物位于对应目标目录。依赖安装和首次构建需要网络，已构建程序的启动和身份加载不依赖互联网。
 
-生成发布安装包：
+一次生成发布安装包和完整便携版：
 
 ```powershell
-npm run win:package -- -- --locked --offline
+npm run win:package
 ```
 
-这里 `--offline` 约束 Cargo 使用本地缓存；首次生成安装包仍需联网获取 NSIS 工具。打包工具缓存于项目 `target/.tauri/`，不安装到系统。单独的 `tauri.bundle.conf.json` 启用 NSIS，不改变日常开发与便携构建。
+命令使用当前工作区源码（含未提交修改），依次重新构建前端、Windows 发布 EXE、NSIS 安装包和便携 ZIP，不自动拉取远端代码。同版本再次构建会覆盖 `windows/artifacts/` 中对应的产物。
+
+依赖已缓存时，可运行 `npm run win:package -- -- --locked --offline`，其中 `--offline` 约束 Cargo 使用本地缓存；首次生成安装包仍需联网获取 NSIS 工具。打包工具缓存于项目 `target/.tauri/`，不安装到系统。单独的 `tauri.bundle.conf.json` 启用 NSIS，不改变日常开发与便携构建。
 
 脚本先按当前 Windows 工具链目标生成依赖声明，再构建并将安装包、完整便携 ZIP、便携 `Nearbyte.exe`、许可证声明和 `SHA256SUMS.txt` 复制到 `windows/artifacts/`。便携 ZIP 使用 Windows 自带的 `tar.exe` 生成，包含 EXE、所需的 `WebView2Loader.dll`、说明与声明；不要只复制 EXE。可通过 `--target x86_64-pc-windows-msvc` 指定目标；需要提前安装该 Rust target 和对应编译工具。生成的声明暂存于 `windows/generated-legal/`，不覆盖 Mac 的声明，也不为 Windows 打包下载其他平台的 Cargo 依赖。
 
 安装包提供简体中文与英文，按当前用户安装，创建快捷方式和卸载入口，不要求程序以管理员身份运行。若未安装 WebView2，安装器会联网下载 Microsoft 引导程序；已安装时复用系统运行时，行为参照 [Tauri Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。当前未配置代码签名，不能视为已完成正式发布签名的版本。
 
 脚本优先使用项目 `.toolchain/` 内的 Rust 工具链，否则使用 PATH 中的 Rust；不会修改全局 PATH 或全局工具链。Node 脚本通过平台路径分隔符和 CLI 的 JavaScript 入口启动工具，支持 Windows 路径和带空格的安装位置。
+
+## 重新运行安装包
+
+先从应用或托盘完全退出 Nearbyte，再运行新的 `-setup.exe`。安装器按版本号识别已有 Nearbyte 安装：
+
+- 同版本：选择“添加/重新安装组件”，将本次构建覆盖到安装目录，适合更新仍使用同一版本号的开发构建。
+- 更高版本：提供“安装前卸载”和“请勿卸载”两种方式；前者先卸载旧程序再安装，后者直接覆盖安装。安装器默认选择前者。
+- 更低版本：当前配置禁止直接覆盖降级；如需降级，需要先卸载已有版本。
+
+程序文件和用户数据分别存放。覆盖安装会保留设备身份、设置、信任关系和历史记录；如果流程经过卸载页面，不要勾选“删除应用程序数据”，以保留这些数据。构建不会自动递增版本号；正式发布新版本前需更新 `windows/src-tauri/tauri.conf.json` 的 `version`，安装器才会将其识别为版本升级。
+
+旧 FastTransfer 安装使用不同的安装登记名称，Nearbyte 安装器不会自动将其识别为已有 Nearbyte。迁移时先退出旧程序，安装 Nearbyte，再卸载旧 FastTransfer，且不要删除应用程序数据；两者当前沿用相同的应用标识 `com.fasttransfer.desktop`。
 
 ## 当前行为
 

@@ -15,7 +15,17 @@ Windows 当前功能、各切片验证范围和启动步骤见 [Windows 开发�
 
 ## Windows 使用与打包
 
-在 Windows 开发环境运行 `npm run win:package`，产物位于 `windows/artifacts/`。双击 `Nearbyte_<版本>_x64-setup.exe` 按当前用户安装，或完整解压同版本的 `-portable.zip` 后运行 `Nearbyte.exe`，保留附带文件。安装包支持简体中文和英文，提供快捷方式与卸载入口；首次缺少 WebView2 时需要联网安装 Microsoft 运行时。当前安装包未配置代码签名。
+在 Windows 开发环境的项目根目录运行以下命令，一次构建安装包和完整便携版：
+
+```powershell
+npm run win:package
+```
+
+命令使用当前工作区最新源码（含未提交修改），重新构建前端和 Windows 程序，不自动拉取远端代码。产物位于 `windows/artifacts/`：安装包 `Nearbyte_<版本>_x64-setup.exe`、完整便携版 `Nearbyte_<版本>_x64-portable.zip`，以及许可证声明和校验值。同版本再次构建会覆盖对应产物。
+
+双击安装包按当前用户安装，或完整解压便携 ZIP 后运行 `Nearbyte.exe`，保留附带文件。已安装同版本 Nearbyte 时，选择“添加/重新安装组件”可覆盖更新程序；更高版本安装包提供升级选项。保留原设置时，不要勾选“删除应用程序数据”。版本号、升级选项和旧 FastTransfer 安装的处理见 [Windows 开发说明](docs/WINDOWS.md#重新运行安装包)。
+
+安装包支持简体中文和英文，提供快捷方式与卸载入口；首次缺少 WebView2 时需要联网安装 Microsoft 运行时。当前安装包未配置代码签名。
 
 资源管理器复制文件后按 Ctrl+V，或粘贴截图为临时 PNG；选择设备并点击发送才开始传输。蓝牙配对需在系统界面确认，应用内仍独立核对身份与接收请求。托盘后台接收、各功能已验证范围及实机待验项目见 Windows 开发说明。
 
