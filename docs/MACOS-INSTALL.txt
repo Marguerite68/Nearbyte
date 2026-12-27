@@ -1,0 +1,27 @@
+Nearbyte — macOS 安装与更新
+
+首次安装
+1. 打开 Nearbyte.dmg，将 Nearbyte.app 拖到 Applications（应用程序）。
+2. 推出磁盘映像，再从“应用程序”启动 Nearbyte。
+
+覆盖更新
+1. 等待当前传输完成，从旧版应用菜单或菜单栏选择“退出 Nearbyte”。
+   开启后台接收时，关闭窗口仍会保留进程，不能代替退出。
+2. 打开新 DMG，将 Nearbyte.app 拖到原安装目录，提示同名应用时选择“替换”。
+   即使版本号相同，也选择“替换”，以安装本次构建的代码。
+   如果提示应用正在使用，先彻底退出旧版后再重试。
+3. 推出磁盘映像，从原安装目录启动更新后的 Nearbyte。
+   不要直接从 DMG 启动：仍在运行的旧实例可能被唤起。
+
+更新只替换应用本身，原设备身份、设置、信任设备、传输历史和已接收文件继续保留。
+不要删除 ~/Library/Application Support/com.fasttransfer.desktop 中的应用数据。
+退出前请发送或记录待发送队列；该队列不会在完整退出后恢复。
+
+如果原来安装的是 FastTransfer.app
+旧名与 Nearbyte.app 不同，拖入 Nearbyte.app 不会替换旧名应用。
+先退出 FastTransfer，安装 Nearbyte 后仅将旧 FastTransfer.app 移到废纸篓，
+并移除 Dock 中旧图标，避免以后再次启动旧版。保留应用数据目录即可沿用原数据。
+如果原来装在 ~/Applications 或其他目录，请将新版放到原安装目录。
+
+当前构建使用 ad-hoc 签名，未进行 Apple 公证；如首次打开被系统拦截，
+可在“系统设置 → 隐私与安全性”中手动允许。

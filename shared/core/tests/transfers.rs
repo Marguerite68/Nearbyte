@@ -303,10 +303,21 @@ fn packaging_preserves_nested_empty_directories_and_handles_duplicate_roots() {
         files::queue_item(&b, false).unwrap(),
     ];
     let payload = files::prepare(&items, &CancellationToken::new(), |_, _| {}).unwrap();
+    assert!(payload.name.starts_with("docs等2项_Nearbyte_"));
+    let mut long = items[0].clone();
+    long.name = "项目".repeat(40);
+    let named = files::prepare(&[long], &CancellationToken::new(), |_, _| {}).unwrap();
+    assert!(named.name.starts_with("项目") && named.name.contains("_Nearbyte_"));
+    assert!(named.name.ends_with(".zip") && named.name.len() <= 220);
     let mut zip = zip::ZipArchive::new(std::fs::File::open(payload.path).unwrap()).unwrap();
     assert!(zip.by_name("docs/empty/").unwrap().is_dir());
     assert!(zip.by_name("docs/你好.txt").is_ok());
     assert!(zip.by_name("docs (2)/two.txt").is_ok());
+    // Small entries must not carry a redundant ZIP64 extra field (7-Zip Headers Error).
+    for index in 0..zip.len() {
+        let entry = zip.by_index(index).unwrap();
+        assert!(!entry.extra_data().unwrap_or_default().starts_with(&[1, 0]));
+    }
 }
 
 #[test]
@@ -565,12 +576,24 @@ fn windows_device_names_are_rejected_and_outgoing_names_are_portable() {
 }
 #[cfg(unix)]
 #[test]
-fn directory_symlinks_are_rejected() {
+fn directory_symlinks_are_skipped_without_following_targets() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("folder");
     std::fs::create_dir(&folder).unwrap();
-    std::os::unix::fs::symlink("/etc/passwd", folder.join("link")).unwrap();
-    assert!(files::queue_item(&folder, false).is_err());
+    std::fs::write(folder.join("main.py"), b"abc").unwrap();
+    std::os::unix::fs::symlink("main.py", folder.join("link")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), folder.join("loop")).unwrap();
+    let item = files::queue_item(&folder, false).unwrap();
+    assert_eq!((item.size, item.skipped_links), (3, 2));
+    std::os::unix::fs::symlink("missing", folder.join("late")).unwrap();
+    let payload = files::prepare(&[item], &CancellationToken::new(), |_, _| {}).unwrap();
+    assert!(payload.name.starts_with("folder_Nearbyte_"));
+    assert!(payload.name.ends_with(".zip"));
+    files::check_name(&payload.name).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&payload.path).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    assert_eq!(zip.by_name("folder/main.py").unwrap().size(), 3);
+    assert!(folder.join("link").is_symlink());
 }
 #[tokio::test]
 async fn oversized_protocol_frame_is_rejected_without_allocating_payload() {

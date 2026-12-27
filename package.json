@@ -6,6 +6,7 @@
     "build": "tsc -p shared/ui/tsconfig.json && vite build --config shared/ui/vite.config.ts",
     "mac:dev": "node scripts/tauri.mjs dev",
     "mac:build": "node scripts/tauri.mjs build",
+    "mac:package": "node scripts/tauri.mjs build",
     "mac:start": "node scripts/build-and-start.mjs darwin",
     "win:dev": "node scripts/windows.mjs dev",
     "win:build": "node scripts/windows.mjs build --no-bundle",

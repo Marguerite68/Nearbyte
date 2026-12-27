@@ -176,8 +176,6 @@ h1 { font-size:var(--text-title); font-weight:var(--weight-heavy); line-height:1
 .local-device>span { min-width:0; }
 .local-device strong { display:block; color:var(--color-ink-2); font-size:var(--text-label); font-weight:var(--weight-semibold); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .local-device small { display:flex; align-items:center; gap:var(--space-3); color:var(--color-ink-3); font-size:var(--text-caps); margin-top:var(--space-1); }
-.background-button { display:grid; place-items:center; width:var(--size-key); height:var(--size-key); border:0; border-radius:var(--radius-full); background:var(--color-sheet); color:var(--color-ink-3); pointer-events:auto; }
-.background-button:hover { color:var(--color-ink); background:var(--color-key); }
 .navigation-fade { position:absolute; bottom:0; left:0; right:0; height:108px; background:linear-gradient(transparent,var(--color-page) 46%); pointer-events:none; z-index:3; }
 .navigation-fade.send-fade { height:210px; }
 .tab-capsule { position:absolute; bottom:26px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3); background:var(--color-sheet); border:1px solid var(--color-nav-edge); border-radius:var(--radius-full); z-index:5; }

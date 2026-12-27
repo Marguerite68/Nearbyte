@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,symlinkSync,rmSync} from 'node:fs';
+import {copyFileSync,mkdirSync,mkdtempSync,symlinkSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {cargoEnvironment} from './toolchain.mjs';
 import {resolve} from 'node:path';
@@ -26,6 +26,8 @@ if(build&&result.status===0){
     run('/usr/bin/ditto',[app,appOutput]);
     run('/usr/bin/ditto',[app,resolve(stage,'Nearbyte.app')]);
     symlinkSync('/Applications',resolve(stage,'Applications'));
+    copyFileSync(resolve(root,'docs/MACOS-INSTALL.txt'),resolve(stage,'安装与更新.txt'));
+    copyFileSync(resolve(root,'docs/MACOS-INSTALL.txt'),resolve(output,'安装与更新.txt'));
     run('/usr/bin/hdiutil',['create','-volname','Nearbyte','-srcfolder',stage,'-ov','-format','UDZO',resolve(output,'Nearbyte.dmg')]);
     run('/usr/bin/codesign',['--verify','--deep','--strict',resolve(output,'Nearbyte.app')]);
     console.log(`\nReady: ${output}/Nearbyte.dmg`);

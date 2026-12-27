@@ -1,4 +1,4 @@
-export interface QueueItem {id:string;path:string;name:string;size:number;isDirectory:boolean;temporary:boolean}
+export interface QueueItem {id:string;path:string;name:string;size:number;isDirectory:boolean;skippedLinks:number;temporary:boolean}
 export interface Device {id:string;name:string;platform:string;transport:'lan'|'bluetooth';addresses:string[];port:number}
 export interface Transfer {id:string;name:string;deviceName:string;direction:'send'|'receive';transport:string;phase:string;bytes:number;total:number;error:string|null;savedPath:string|null;startedAt:number}
 export interface ReceiveRequest {id:string;deviceId:string;deviceName:string;name:string;size:number;transport:string}

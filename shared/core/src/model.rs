@@ -25,6 +25,7 @@ pub struct QueueItem {
     pub name: String,
     pub size: u64,
     pub is_directory: bool,
+    pub skipped_links: u64,
     pub temporary: bool,
 }
 

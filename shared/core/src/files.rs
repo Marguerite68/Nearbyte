@@ -94,14 +94,13 @@ pub fn queue_item(path: &Path, temporary: bool) -> Result<QueueItem> {
         .to_string_lossy()
         .into_owned();
     let mut size = 0u64;
+    let mut skipped_links = 0;
     if meta.is_dir() {
         for entry in WalkDir::new(&path).follow_links(false) {
             let entry = entry?;
             if entry.file_type().is_symlink() {
-                bail!(
-                    "文件夹包含符号链接，移除链接后再发送：{}",
-                    entry.path().display()
-                );
+                skipped_links += 1;
+                continue;
             }
             if entry.file_type().is_file() {
                 size = size
@@ -118,6 +117,7 @@ pub fn queue_item(path: &Path, temporary: bool) -> Result<QueueItem> {
         name,
         size,
         is_directory: meta.is_dir(),
+        skipped_links,
         temporary,
     })
 }
@@ -158,6 +158,32 @@ fn archive_name(name: &str, directory: bool, used: &mut HashSet<String>) -> Stri
     result
 }
 
+fn zip_filename(items: &[QueueItem]) -> String {
+    let label = items.iter().find(|item| !item.temporary).map(|item| {
+        let name = if item.is_directory {
+            &item.name
+        } else {
+            Path::new(&item.name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&item.name)
+        };
+        safe_name(name)
+    });
+    let mut title = label.unwrap_or_else(|| "剪贴板".into());
+    let count = if items.len() > 1 {
+        format!("等{}项", items.len())
+    } else {
+        String::new()
+    };
+    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let suffix = format!("{count}_Nearbyte_{timestamp}.zip");
+    while title.len() + suffix.len() > 220 {
+        title.pop();
+    }
+    format!("{title}{suffix}")
+}
+
 fn prepare_in(
     items: &[QueueItem],
     cancel: &CancellationToken,
@@ -189,9 +215,7 @@ fn prepare_in(
     if let Some(ref mut temp_file) = temp {
         let mut zip = ZipWriter::new(temp_file.as_file_mut());
         // Stored ZIP keeps large media transfers fast and bounded in memory.
-        let options = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Stored)
-            .large_file(true);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let mut names_by_parent: HashMap<String, HashSet<String>> = HashMap::new();
         let mut bytes = 0u64;
         let mut buffer = vec![0; CHUNK];
@@ -204,6 +228,7 @@ fn prepare_in(
             );
             let mut mapped_paths: HashMap<PathBuf, String> = HashMap::new();
             let entries = WalkDir::new(source)
+                .follow_root_links(false)
                 .follow_links(false)
                 .max_depth(if item.is_directory { usize::MAX } else { 0 });
             for entry in entries {
@@ -212,7 +237,10 @@ fn prepare_in(
                     bail!("已取消");
                 }
                 if entry.file_type().is_symlink() {
-                    bail!("打包时发现符号链接：{}", entry.path().display());
+                    if entry.depth() == 0 {
+                        bail!("待发送项目已变为符号链接，请重新添加");
+                    }
+                    continue;
                 }
                 let relative = entry.path().strip_prefix(source)?;
                 let zip_name = if relative.as_os_str().is_empty() {
@@ -231,8 +259,11 @@ fn prepare_in(
                 if entry.file_type().is_dir() {
                     zip.add_directory(format!("{zip_name}/"), options)?;
                 } else if entry.file_type().is_file() {
-                    zip.start_file(zip_name, options)?;
                     let mut file = File::open(entry.path())?;
+                    // Stored data has the same size on disk. Reserve ZIP64 only
+                    // for entries needing the 0xffffffff size marker.
+                    let large = file.metadata()?.len() >= u64::from(u32::MAX);
+                    zip.start_file(zip_name, options.large_file(large))?;
                     loop {
                         if cancel.is_cancelled() {
                             bail!("已取消");
@@ -253,7 +284,7 @@ fn prepare_in(
         zip.finish()?;
         temp_file.as_file().sync_all()?;
         path = temp_file.path().to_path_buf();
-        name = format!("FastTransfer-{}.zip", crate::now());
+        name = zip_filename(items);
     } else {
         path = PathBuf::from(&items[0].path);
         name = safe_name(&items[0].name);
