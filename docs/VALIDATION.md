@@ -1,5 +1,7 @@
 # macOS 验证记录
 
+> 最新进展（2026-12-28）：维护者确认蓝牙与 macOS / Windows 跨平台互传均已完成实测。下文保留各阶段的历史记录，其中关于 Windows 尚未实现、蓝牙与跨平台互传待验收的描述为当时状态。具体测试设备与操作日志尚未补入本文。
+
 日期：2026-10-06。环境：Apple Silicon Mac，Apple Command Line Tools，Node 26，Rust stable 1.99。构建目标 arm64，最低系统版本设置为 macOS 13。
 
 ## 已完成
